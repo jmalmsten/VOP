@@ -51,6 +51,7 @@ import camera_hardware as hw
 import color_utils as cutil
 import graphics_utils as gfx
 import exposure_clock as xclock # Slot scheduler for the exposure image
+import display_modes as dmodes # EDID mode list + the user's saved projection resolution
 
 import notifier  # best-effort phone push via self-hosted ntfy (modules/notifier.py)
 # Calibration store for hardware-calibration values (T_peak, black
@@ -249,39 +250,101 @@ def run_persistent_engine():
         log_audit(f"EDID query failed ({e}) - falling back to 1920x1080")
     
     # ---------------------------------------------------------
-    # PUBLISH RESOLUTION FOR vop.py
+    # EDID MODE LIST + THE USER'S CHOSEN RESOLUTION
     # ---------------------------------------------------------
-    # Engine is the only process that can detect the panel resolution 
-    # (it holds the KMSDRM lock). vop.py needs to know it for:
-    #   - calculate_static_fit_scale() / Fit FOV / Fill FOV math
-    #   - the NO LATENT placeholder dimensions
-    # 
-    # We write a small JSON file at boot. vop.py reads it lazily 
-    # (cached after first read - the value never changes mid-session,
-    # since changing the panel requires a full reboot anyway).
+    # get_desktop_sizes() above only reports the ONE mode the panel is in
+    # right now. To offer every resolution the panel can do, we ask the
+    # kernel for the connector's whole mode list instead (see
+    # modules/display_modes.py). That list is the panel's EDID as probed by
+    # the KMS driver, already filtered to modes the Pi can actually drive.
     #
-    # Same on-disk-IPC pattern the COMMAND_FILE already uses - keeps 
+    # Which mode we open:
+    #  - the resolution picked in the GUI (saved in display_mode.json), if
+    #    this panel still offers it.
+    #  - otherwise the panel's native mode
+    # If the list comes back empty (sysfs unreadable, no panel at boot) we
+    # keep whatever the old discovery above decided, so nothing regresses.
+    #
+    # native_mode is kept for the set_mode()fallback further down.
+    edid_modes = dmodes.list_connected_modes()
+    native_mode = dmodes.native_mode(edid_modes)     # None if the list is empty
+    if edid_modes:
+        log_audit(f"EDID mode list ({len(edid_modes)}): " + ", ".join(m['name'] for m in edid_modes))
+        WIDTH, HEIGHT, why = dmodes.choose_boot_mode(edid_modes)
+        log_audit(f"Projection mode: {WIDTH}x{HEIGHT} ({why})")
+    else:
+        log_audit("EDID mode list unavailable - keeping the desktop-size result above ")
+
+    # ---------------------------------------------------------
+    # PERSISTENT HARDWARE INITIALIZATION
+    # We grab the KMSDRM lock here once. We never let it go.
+    # ---------------------------------------------------------
+    # Flags shared by every set_mode()call below. Defined once so the
+    # retry and the native fallback can't drift apart.
+    DISPLAY_FLAGS = pygame.OPENGL | pygame.DOUBLEBUF | pygame.FULLSCREEN
+    try:
+        screen = pygame.display.set_mode((WIDTH, HEIGHT), DISPLAY_FLAGS, vsync=1)
+    except: pygame.error:
+        log_audit("Hardware busy, retryig KMSDRM lock in 1s...")
+        time.sleep(1.0)
+        try:
+            screen = pygame.display.set_mode((WIDTH, HEIGHT), DISPLAY_FLAGS, vsync=1)
+        excpet pygame.error as e:
+        # Failed twice. If we were attempting a non-native mode, the
+        # panel or SDL may simply refuse it. Fall back to native rather
+        # than leaving the daemon dead and the screen black, and forget
+        # the saved choice so the next boot doesn't hit the same wall.
+        if native_mode and (WIDTH, HEIGHT) != (native_mode['w'], native_mode['h']):
+            log_audit(f"set_mode {WIDTH}x{HEIGHT} failed ({e}) - falling back to native {native_mode['name']}")
+            dmodes.clear_saved()
+            WIDTH, HEIGHT = native_mode['w'], native_mode['h']
+            screen = pygame.display.set_mode((WIDTH, HEIGHT), DISPLAY_FLAGS, vsync=1)
+        else:
+            raise
+    
+    # Read back the size SDL REALLY gave us. When the exact size isn't an
+    # available SDL quietly picks the closest one, and everything below
+    # (the BiPack FBOs, the frustum aspect math, the idle logo) is sized from
+    # WIDTH/HEIGHT. If those disagree with the actual screen the whole image
+    # comes out stretched, so we trust the read-back over our request. The
+    # log line is also the record of what each omde really did on the panel.
+    try:
+        got_w, got_h = pygame.display.get_window_size()
+        if (got_w, got_h) != (WIDTH, HEIGHT):
+            log_audit(f"WARNING: asked for {WIDTH}x{HEIGHT} but SDL gave {got_w}x{got_h} - using {got_w}x{got_h}")
+            WIDTH, HEIGHT = got_w, got_h
+        else:
+            log_audit(f"Display opened at {WIDTH}x{HEIGHT}")
+    except (AttributeError, pygame.error):
+        pass    # old pygame/SDL: keep the requested size
+
+    # ---------------------------------------------------------
+    # PUBLISH RESOLUTION FOR vop.py
+    # Engine is the only process that can detect the panel resolution
+    # (it holds the KMSDRM lock). vop.py needs to know it for: 
+    #  - calculate_static_fit_scale() / Fit FOV / Fill FOV math
+    #  - the NO LATENT placeholder dimensions
+    # 
+    # We write a small JSON file at boot. vop.py reads it lazily and caches
+    # it. The cache is dropped by the /display_mode route, which restarts
+    # this engine when the user picks a new resolution in the GUI, so a 
+    # fresh boot is always the moment this file changes.
+    # 
+    # Published AFTER set_mode() and the read-back above, so it holds the size
+    # the screen is really running at, not just the size we asked for. 
+    # 
+    # Same on-disk-IPC pattern the COMMAND_file already uses - keeps
     # the daemon architecture single-paradigm.
     DISPLAY_INFO_FILE = "/tmp/vop_display.json"
     try:
         with open(DISPLAY_INFO_FILE, 'w') as f:
             json.dump({'width': WIDTH, 'height': HEIGHT}, f)
     except OSError as e:
-        # Non-fatal: vop.py will fall back to 1920x1080 if it can't 
-        # read this file. Worst case is slightly-off Fit/Fill math 
-        # on non-1080p panels, which the user can correct manually.
+        # Non-fatal: vop.py will fall back to 1920x1080 if it can't
+        # read this file. Worst case is slightly-off Fit/Fill math
+        # on non-1080p panels which the user can correct manually.
         log_audit(f"Could not publish display info: {e}")
 
-    # ---------------------------------------------------------
-    # PERSISTENT HARDWARE INITIALIZATION
-    # We grab the KMSDRM lock here once. We never let it go.
-    # ---------------------------------------------------------
-    try:
-        screen = pygame.display.set_mode((WIDTH, HEIGHT), pygame.OPENGL | pygame.DOUBLEBUF | pygame.FULLSCREEN, vsync=1)
-    except pygame.error:
-        log_audit("Hardware busy, retrying KMSDRM lock in 1s...")
-        time.sleep(1.0)
-        screen = pygame.display.set_mode((WIDTH, HEIGHT), pygame.OPENGL | pygame.DOUBLEBUF | pygame.FULLSCREEN, vsync=1)
     
     ctx, prog, vao = gfx.init_render_pipeline()
 
