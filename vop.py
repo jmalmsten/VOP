@@ -65,6 +65,9 @@ import camera_feed
 # shared STILL_IMAGE_EXTS list (also used by graphics_utils.py)
 import media_formats 
 
+# EDID mode list + the saved projection-resolution choice (modules/display_modes.py)
+import display_modes as dmodes
+
 # Suppress default Flask HTTP request logging to keep the terminal output clean for audit logs
 log = logging.getLogger('werkzeug')
 log.setLevel(logging.ERROR)
@@ -656,11 +659,11 @@ def resolve_gate_playheads(params, cam_frame):
 # ---------------------------------------------------------
 # DISPLAY RESOLUTION ACCESSOR
 # ---------------------------------------------------------
-# The engine detects the panel resolution at boot (via EDID through
-# pygame.display.get_desktop_sizes()) and writes it to this file.
-# We read once and cache - the value can't change at runtime since
-# the panel is hot-plug-but-not-really on the Pi 4 HDMI port; you
-# need a reboot to renegotiate anyway.
+# The engine opens the projection monitor at boot (native, or the mode the
+# user picked in the GUI) and writes the size it really got to this file.
+# We read once and cache. The cache only goes stale when the engine is 
+# restarted with a different mode, and the only code that does that is the
+# /display_mode route below, which clears the cache itself.
 #
 # Module-level cache rather than a class because vop.py is already
 # heavily module-scoped (Flask routes, globals, etc.) and a single
@@ -1559,6 +1562,92 @@ def display_info():
         "cam_w": camera_feed.FEED_WIDTH,
         "cam_h": camera_feed.FEED_HEIGHT,
     })
+
+@app.route('/display_modes', methods=['GET'])
+def get_display_modes():
+    # Feeds the "Projection Res" dropdown in the GUI: every mode the connected
+    # panel offers (read fresh from sysfs, so a swapped monitor shows up without
+    # a restart) plus which one should be shown as selected.
+    modes = dmodes.list_connected_modes()
+    w, h = get_display_size()
+
+    # "Selected" must reflect what the engine is REALLY running, not just what
+    # was last saved: if the saved mode was refused and the engine fell back to 
+    # native, the dropdown must say so. The saved is only trusted when
+    # its size matches the live size (that is also how we keep "1920x1080i"
+    # selected instead of snapping to the progressive "1920x1080").
+    saved = dmodes.load_saved_name()
+    if saved and dmodes.size_of(saved) == (w, h):
+        selected = saved
+    else:
+        selected = f"{w}x{h}"
+
+    return jsonify({
+        "modes": modes,
+        "selected": selected,
+        "active_w": w,
+        "active_h": h,
+    })
+
+@app.route('/display_mode', methods=["POST"])
+def set_display_mode():
+    # Switch the projection monitor resolution. The engine holds the KMSDRM
+    # lock and sizes its FBO/matrices once at boot, so the reliable way to
+    # change mode is the same as /panic: stop the engine and start a fresh one.
+    # The new process reads the saved choice and opens that mode.
+    global engine_process, _display_size_cache
+    name = str((request.json or {}).get('mode', '')).strip().lower()
+
+    # Only accept a mode this panel really offers. This also stops a typo'd or
+    # hand-crafted request from writing junk into display_mode.json.
+    if not any(m['name'] == name for m in dmodes.list_connected_modes()):
+        return jsonify({"status": "error",
+                        "message": f"'{name}' is not in this panel's mode list"}), 400
+    
+    # Never pull the screen out from under a running exposure. COMMAND_FILE
+    # exists exactly while the engine is working on a job.
+    if os.path.exists(COMMAND_FILE):
+        return jsonify({"status": "busy",
+                        "message": "The engine is busy with a job. Wait for it to finishor hit PANIC first."}), 409
+    
+    print(f"\n[VOP SERVER] ACTION: SET DISPLAY MODE -> {name}")
+    dmodes.save_name(name)
+
+    # Drop our cached size AND the engine's published file. With the file gone,
+    # its reappearance is an unambiguous signal that the NEW nengine is up.
+    _display_size_cache = None
+    try:
+        os.remove(DISPLAY_INFO_FILE)
+    except FileNotFoundError:
+        pass
+
+    # Same stop sequence as /panic: polite terminate (the engine's SIGTERM
+    # handler releases the DRM lock), hard kill if it won't go in 2s.
+    if engine_process and engine_process.poll() is None:
+        engine_process.terminate()
+        try:
+            engine_process.wait(timeout=2.0)
+        except subprocess.TimeoutExpired:
+            engine_process.kill()
+    ensure_engine_running()
+
+    # Wait for the new engine to publish the size it actually got (up to
+    # 20 s: pygame init + mode set + the 1 s KMSDRM retry all come before it).
+    # We parse the file ourselves instead of calling get_display_size() because
+    # that returns a 1920x1080 fallback on failure, which would look like a
+    # real answer here.
+    for _ in range(80):
+        time.sleep(0.25)
+        try:
+            with open(DISPLAY_INFO_FILE, 'r') as f:
+                info = json.load(f)
+            w, h = int(info['width']), int(info['height'])
+        except (OSError, ValueError, KeyError):
+            continue        # not there yet, or caught mid-write: keep waiting
+        _display_size_cache = (w, h)
+        return jsonify({"status": "ok", "width": w, "height": h})
+    return jsonify({"status": "timeout",
+                    "message": "The engine did not report back after the mode change. Check the service log."}), 504
 
 @app.route('/cam_probe', methods=['POST'])
 def cam_probe():

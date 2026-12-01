@@ -283,24 +283,24 @@ def run_persistent_engine():
     # retry and the native fallback can't drift apart.
     DISPLAY_FLAGS = pygame.OPENGL | pygame.DOUBLEBUF | pygame.FULLSCREEN
     try:
-        screen = pygame.display.set_mode((WIDTH, HEIGHT), DISPLAY_FLAGS, vsync=1)
-    except: pygame.error:
-        log_audit("Hardware busy, retryig KMSDRM lock in 1s...")
+        sscreen = pygame.display.set_mode((WIDTH, HEIGHT), DISPLAY_FLAGS, vsync=1)
+    except pygame.error:
+        log_audit("Hardware busy, retrying KMSDRM lock in 1s...")
         time.sleep(1.0)
         try:
             screen = pygame.display.set_mode((WIDTH, HEIGHT), DISPLAY_FLAGS, vsync=1)
-        excpet pygame.error as e:
-        # Failed twice. If we were attempting a non-native mode, the
-        # panel or SDL may simply refuse it. Fall back to native rather
-        # than leaving the daemon dead and the screen black, and forget
-        # the saved choice so the next boot doesn't hit the same wall.
-        if native_mode and (WIDTH, HEIGHT) != (native_mode['w'], native_mode['h']):
-            log_audit(f"set_mode {WIDTH}x{HEIGHT} failed ({e}) - falling back to native {native_mode['name']}")
-            dmodes.clear_saved()
-            WIDTH, HEIGHT = native_mode['w'], native_mode['h']
-            screen = pygame.display.set_mode((WIDTH, HEIGHT), DISPLAY_FLAGS, vsync=1)
-        else:
-            raise
+        except pygame.error as e:
+            # Failed twice. If we were attempting a non-native mode, the
+            # panel or SDL may simply refuse it. Fall back to native rather
+            # than leaving the daemon dead and the screen black, and forget
+            # the saved choice so the next boot doesn't hit the same wall.
+            if native_mode and (WIDTH, HEIGHT) != (native_mode['w'], native_mode['h']):
+                log_audit(f"set_mode {WIDTH}x{HEIGHT} failed ({e}) - falling back to native {native_mode['name']}")
+                dmodes.clear_saved()
+                WIDTH, HEIGHT = native_mode['w'], native_mode['h']
+                screen = pygame.display.set_mode((WIDTH, HEIGHT), DISPLAY_FLAGS, vsync=1)
+            else:
+                raise
     
     # Read back the size SDL REALLY gave us. When the exact size isn't an
     # available SDL quietly picks the closest one, and everything below

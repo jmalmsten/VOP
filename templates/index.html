@@ -454,6 +454,20 @@
                             <option value="ZXY">ZXY (Yaw → Pitch → Roll)</option>
                             <option value="ZYX">ZYX (Yaw → Roll → Pitch)</option>
                         </select></div>
+                        <!-- PROJECTION RESOLUTION
+                            Filled at page load by loadDisplayModes() in 
+                            main.js from /display_modes (the panel's EDID
+                            mode list). The single placeholder option is
+                            only what you see for the instant before that
+                            fetch returns. data-no-job keeps this select
+                            OUT of current_job.json: the resolution 
+                            belongs to the machine and its screen, not to
+                            whichever job is loaded (see the guard in 
+                            collectParams()).
+                        -->
+                        <div class="const-group"><label>Projection Res</label><select id="display_mode" data-no-job onchange="changeDisplayMode(this)" title="Resolution the projection monitor runs at. Lists every mode the panel reports in its EDID; the native mode is the default. Changing it restarts the engine (about 10 seconds) and is refused while an exposure is running. Interlaced entries may simply select the progressive mode of the same size. The choice is remembered across reboots.">
+                            <option value="">Loading...</option>
+                        </select></div>
                         <hr class="section-divider">
 
                         <!-- ANAMORPHIC PIXEL ASPECT RATIO
@@ -624,7 +638,7 @@
         </div>
         <!-- {% include 'sections/cheat-sheet.html' %} -->
     </div>
-    <script src="{{ url_for('static', filename='main.js') }}?v=86"></script>
+    <script src="{{ url_for('static', filename='main.js') }}?v=87"></script>
     <!-- Page navigation handler. The Calibration page logic
              lives in main.js, but this small toggle is
              page-structural and stays here to avoid coupling
