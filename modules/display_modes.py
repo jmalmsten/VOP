@@ -60,7 +60,7 @@ def parse_modes_text(text):
     {'name', 'w', 'h', 'interlaced', 'native'} dicts.
 
     The file has one mode per line and repeats a resolution once per refresh
-    rate the pannel offers (1920x1080 might show up four times for 60/50/30/24
+    rate the panel offers (1920x1080 might show up four times for 60/50/30/24
     Hz). pygame's set_mode() has no refresh-rate argument, so those repeats
     would all do the same thing; we keep the FIRST of each name only. The
     kernel sorts the list preferred-mode-first and then by descending
