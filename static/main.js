@@ -350,7 +350,7 @@ function collectParams() {
         // data (the Projection Res dropdown). Saving them into
         // current_job.json would make a job file carry one screen's
         // resolution to another, and the server owns that value anyway.
-        if (el. hasAttribute('data-no-job')) return;
+        if (el.hasAttribute('data-no-job')) return;
 
         // Guard: Do not collect data from file inputs
         if (el.id && el.type !== 'file') {
@@ -415,9 +415,9 @@ async function loadDisplayModes() {
     sel.innerHTML = '';
     if (!info.modes || info.modes.length === 0) {
         // Nothing connected, or sysfs unreadable. Say so instead of
-        // showing an empty box that loks broken.
+        // showing an empty box that looks broken.
         const none = document.createElement('option');
-        none.value= '';
+        none.value='';
         none.textContent = 'No modes found';
         sel.appendChild(none);
         sel.disabled = true;
@@ -440,7 +440,7 @@ async function loadDisplayModes() {
 }
 
 /* onchange handler. The engine restart takes several seconds and
-   blacks the projection monitor, so the dropdown is locked until the
+   blanks the projection monitor, so the dropdown is locked until the
    server reports back. */
 async function changeDisplayMode(sel) {
     const wanted = sel.value;
@@ -450,7 +450,7 @@ async function changeDisplayMode(sel) {
     try {
         const r = await fetch('/display_mode', {
             method: 'POST',
-            headers: {'Content-type': 'application/json'},
+            headers: {'content-type': 'application/json'},
             body: JSON.stringify({mode: wanted})
         });
         const data = await r.json();

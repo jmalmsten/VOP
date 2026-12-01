@@ -49,18 +49,24 @@ _MODE_RE = re.compile(r'^(\d+)x(\d+)(i?)$')
 
 
 def size_of(name):
+    """'1920x1080i' -> (1920, 1080). Returns None if the name is not a mode name."""
+    m = _MODE_RE.match(str(name).strip().lower())
+    return (int(m.group(1)), int(m.group(2))) if m else None
+
+
+def parse_modes_text(text):    
     """
-    Turns the contents of a connector's sysfs 'mode' file into a list of
+    Turns the contents of a connector's sysfs 'modes' file into a list of
     {'name', 'w', 'h', 'interlaced', 'native'} dicts.
 
     The file has one mode per line and repeats a resolution once per refresh
-    rate the pannel offers (1920x10800 might show up four times for 60/50/30/24
+    rate the pannel offers (1920x1080 might show up four times for 60/50/30/24
     Hz). pygame's set_mode() has no refresh-rate argument, so those repeats
     would all do the same thing; we keep the FIRST of each name only. The
     kernel sorts the list preferred-mode-first and then by descending
     resolution and refresh, so "first" is the best refresh for that size.
 
-    Pure fuction (text in, list out) so it can be tested without a Pi.
+    Pure function (text in, list out) so it can be tested without a Pi.
     """
     modes, seen = [], set()
     for line in text.splitlines():
@@ -115,13 +121,13 @@ def native_mode(modes):
 def load_saved_name():
     """The saved mode name (e.g. '1280x720'), or None if nothing is saved/readable."""
     try:
-        with open(DISPLAY_MODE_FILE, "w") as f:
+        with open(DISPLAY_MODE_FILE, "r") as f:
             return str(json.load(f).get('mode', '')).strip().lower() or None
     except (OSError, ValueError, AttributeError):
         return None
 
 
-def save_name():
+def save_name(name):
     with open(DISPLAY_MODE_FILE, "w") as f:
         json.dump({'mode': str(name).strip().lower()}, f)
 
@@ -137,7 +143,7 @@ def clear_saved():
 def choose_boot_mode(modes):
     """Picks the mode the engine should open at boot. Returns (w, h, reason).
     The user's saved choice wins if this panel still offers it (a swapped
-    monitor may not); otherwise native).
+    monitor may not); otherwise native.
     """
     nat = native_mode(modes)
     saved = load_saved_name()

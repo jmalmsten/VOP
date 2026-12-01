@@ -265,7 +265,7 @@ def run_persistent_engine():
     # If the list comes back empty (sysfs unreadable, no panel at boot) we
     # keep whatever the old discovery above decided, so nothing regresses.
     #
-    # native_mode is kept for the set_mode()fallback further down.
+    # native_mode is kept for the set_mode() fallback further down.
     edid_modes = dmodes.list_connected_modes()
     native_mode = dmodes.native_mode(edid_modes)     # None if the list is empty
     if edid_modes:
@@ -273,17 +273,17 @@ def run_persistent_engine():
         WIDTH, HEIGHT, why = dmodes.choose_boot_mode(edid_modes)
         log_audit(f"Projection mode: {WIDTH}x{HEIGHT} ({why})")
     else:
-        log_audit("EDID mode list unavailable - keeping the desktop-size result above ")
+        log_audit("EDID mode list unavailable - keeping the desktop-size result above")
 
     # ---------------------------------------------------------
     # PERSISTENT HARDWARE INITIALIZATION
     # We grab the KMSDRM lock here once. We never let it go.
     # ---------------------------------------------------------
-    # Flags shared by every set_mode()call below. Defined once so the
+    # Flags shared by every set_mode() call below. Defined once so the
     # retry and the native fallback can't drift apart.
     DISPLAY_FLAGS = pygame.OPENGL | pygame.DOUBLEBUF | pygame.FULLSCREEN
     try:
-        sscreen = pygame.display.set_mode((WIDTH, HEIGHT), DISPLAY_FLAGS, vsync=1)
+        screen = pygame.display.set_mode((WIDTH, HEIGHT), DISPLAY_FLAGS, vsync=1)
     except pygame.error:
         log_audit("Hardware busy, retrying KMSDRM lock in 1s...")
         time.sleep(1.0)
@@ -307,7 +307,7 @@ def run_persistent_engine():
     # (the BiPack FBOs, the frustum aspect math, the idle logo) is sized from
     # WIDTH/HEIGHT. If those disagree with the actual screen the whole image
     # comes out stretched, so we trust the read-back over our request. The
-    # log line is also the record of what each omde really did on the panel.
+    # log line is also the record of what each mode really did on the panel.
     try:
         got_w, got_h = pygame.display.get_window_size()
         if (got_w, got_h) != (WIDTH, HEIGHT):
@@ -333,7 +333,7 @@ def run_persistent_engine():
     # Published AFTER set_mode() and the read-back above, so it holds the size
     # the screen is really running at, not just the size we asked for. 
     # 
-    # Same on-disk-IPC pattern the COMMAND_file already uses - keeps
+    # Same on-disk-IPC pattern the COMMAND_FILE already uses - keeps
     # the daemon architecture single-paradigm.
     DISPLAY_INFO_FILE = "/tmp/vop_display.json"
     try:

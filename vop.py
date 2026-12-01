@@ -1573,7 +1573,7 @@ def get_display_modes():
 
     # "Selected" must reflect what the engine is REALLY running, not just what
     # was last saved: if the saved mode was refused and the engine fell back to 
-    # native, the dropdown must say so. The saved is only trusted when
+    # native, the dropdown must say so. The saved name is only trusted when
     # its size matches the live size (that is also how we keep "1920x1080i"
     # selected instead of snapping to the progressive "1920x1080").
     saved = dmodes.load_saved_name()
@@ -1592,7 +1592,7 @@ def get_display_modes():
 @app.route('/display_mode', methods=["POST"])
 def set_display_mode():
     # Switch the projection monitor resolution. The engine holds the KMSDRM
-    # lock and sizes its FBO/matrices once at boot, so the reliable way to
+    # lock and sizes its FBO/matrixes once at boot, so the reliable way to
     # change mode is the same as /panic: stop the engine and start a fresh one.
     # The new process reads the saved choice and opens that mode.
     global engine_process, _display_size_cache
@@ -1608,13 +1608,13 @@ def set_display_mode():
     # exists exactly while the engine is working on a job.
     if os.path.exists(COMMAND_FILE):
         return jsonify({"status": "busy",
-                        "message": "The engine is busy with a job. Wait for it to finishor hit PANIC first."}), 409
+                        "message": "The engine is busy with a job. Wait for it to finish or hit PANIC first."}), 409
     
     print(f"\n[VOP SERVER] ACTION: SET DISPLAY MODE -> {name}")
     dmodes.save_name(name)
 
     # Drop our cached size AND the engine's published file. With the file gone,
-    # its reappearance is an unambiguous signal that the NEW nengine is up.
+    # its reappearance is an unambiguous signal that the NEW engine is up.
     _display_size_cache = None
     try:
         os.remove(DISPLAY_INFO_FILE)
