@@ -348,9 +348,9 @@ def run_persistent_engine():
     # SSC on, the frustum / idle layout / probe preview are built for the screen
     # shape, which counters the panel's stretch-to-fill: rendering with the
     # screen aspect squeezes x by mode_aspect/screen_aspect in clip space, and
-    # the panel's own scalingthen stretchs it back to true proportions.
-    # Locked up on every call (cheap: mtime-cached) so toggling SSC in the GUI
-    # applies on the net frame /task without restarting the enginge.
+    # the panel's own scaling then stretches it back to true proportions.
+    # Looked up on every call (cheap: mtime-cached) so toggling SSC in the GUI
+    # applies on the net frame /task without restarting the engine.
     def screen_wh():
         return dmodes.screen_size(WIDTH, HEIGHT, native_wh)
      
@@ -3475,7 +3475,7 @@ def run_persistent_engine():
                 # width formula solved for height instead, so glyphs stay
                 # undistorted on any panel (16:9, 3:2, UHD...).
                 _sw, _sh = screen_wh()      # SSC-aware screen shape
-                ip_mvp[1, 1] = ip_half_w * (WIDTH / HEIGHT) / asp_ip
+                ip_mvp[1, 1] = ip_half_w * (_sw / _sh) / asp_ip
 
                 # ---- POSITION: fully below the logo, never overlapping ----
                 # X tracks the logo so the address bounces along with it.

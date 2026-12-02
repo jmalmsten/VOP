@@ -131,12 +131,12 @@ _cfg_cache = {'mtime': None, 'data': {}}
 
 
 def _read_cfg():
-    """The whole config dict ({} if the file is missing or unreadable."""
+    """The whole config dict ({} if the file is missing or unreadable)."""
     try:
         mtime = os.stat(DISPLAY_MODE_FILE).st_mtime_ns
     except OSError:
         _cfg_cache.update(mtime=None, data={})
-        return
+        return {}
     if mtime != _cfg_cache['mtime']:
         try:
             with open(DISPLAY_MODE_FILE, "r") as f:
@@ -158,7 +158,7 @@ def _write_cfg(cfg):
             pass
         return
     # Write-then-rename so the engine can never read a half-written file.
-    tmp = DISPLAY_MODE_FIL_E + ".tmp"
+    tmp = DISPLAY_MODE_FILE + ".tmp"
     with open(tmp, "w") as f:
         json.dump(cfg, f)
     os.replace(tmp, DISPLAY_MODE_FILE)
@@ -176,7 +176,7 @@ def save_name(name):
 
 
 def clear_saved():
-    """Forget the saved MODE, so the next boot oges back to native.
+    """Forget the saved MODE, so the next boot goes back to native.
     The SSC settings are about the screen, not the mode, so they stay."""
     cfg = _read_cfg()
     cfg.pop('mode', None)
@@ -203,7 +203,7 @@ def load_ssc():
             return default
     source = cfg.get('ssc_source', 'auto')
     return {
-        'enabled': bool(cfg.get('ssc', 'auto', False)),
+        'enabled': bool(cfg.get('ssc', False)),
         'source': source if source in ('auto', 'custom') else 'auto',
         'x': _pos(cfg.get('ssc_x'), 4.0),
         'y': _pos(cfg.get('ssc_y'), 3.0),
@@ -245,7 +245,7 @@ def screen_size(mode_w, mode_h, native_wh):
 def stretch_factor(mode_w, mode_h, native_wh):
     """screen_aspect / mode_aspect (1.0 when SSC is off or already native)."""
     sw, sh = screen_size(mode_w, mode_h, native_wh)
-    return (sw /float(sh)) / (mode_w / float(mode_))
+    return (sw /float(sh)) / (mode_w / float(mode_h))
 
 def choose_boot_mode(modes):
     """Picks the mode the engine should open at boot. Returns (w, h, reason).

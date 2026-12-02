@@ -700,15 +700,15 @@ def get_panel_size():
     """
     The shape of the visible SCREEN as (w, h). Identical to get_display_size()
     unless Screen Stretch Correction is on, in which case the width is
-    adjusted so w/h is the glass aspect. Use this wherever the code means
+    adjusted so w/h is the screen aspect. Use this wherever the code means
     "what shape does the camera see" (Fit/Fill FOV, Cam Mag ingest, Target
-    AR, preveiw placeholders); keep get _display_size() for the real pixel
+    AR, preview placeholders); keep get_display_size() for the real pixel
     size of the mode.
     """
     w, h = get_display_size()
     modes = dmodes.list_connected_modes()
     nat = dmodes.native_mode(modes)
-    return dmodes.glass_size(w, h, (nat['w'], nat['h']) if nat else None)
+    return dmodes.screen_size(w, h, (nat['w'], nat['h']) if nat else None)
 
 
 def calculate_static_fit_scale(fov, ref_z, img_aspect, mode="fit",
@@ -1571,7 +1571,7 @@ def display_info():
     # cam_h come from the feed module so the viewBox always tracks the actual
     # stream resolution even if we retune it later.
     #
-    # monitor_w/h are the Screen shape (get_panel_size): with Screen Stretch
+    # monitor_w/h are the SCREEN shape (get_panel_size): with Screen Stretch
     # Correction on, that is what the camera sees, and every aspect
     # calculation in main.js reads these two fields. mode_w/h are the real
     # pixel size of the active mode
@@ -1611,7 +1611,7 @@ def get_display_modes():
         "selected": selected,
         "active_w": w,
         "active_h": h,
-        # Native size, so the GUI can show wht "Auto (EDID native)" means
+        # Native size, so the GUI can show what "Auto (EDID native)" means
         "native_w": nat['w'] if nat else w,
         "native_h": nat['h'] if nat else h,
         # Screen Stretch Correction settings for the checkbox / dropdown / boxes
@@ -1626,7 +1626,7 @@ def set_display_ssc():
     d = request.json or {}
     try:
         dmodes.save_ssc(bool(d.get('enabled', False)),
-                        str(d.get('source' 'auto')),
+                        str(d.get('source', 'auto')),
                         d.get('x', 4), d.get('y', 3 ))
     except (TypeError, ValueError) as e:
         return jsonify({"status": "error", "message": str(e)}), 400

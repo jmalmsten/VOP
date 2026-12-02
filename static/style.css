@@ -1446,7 +1446,7 @@ body.adm-mode .adm-step-row    { display: flex; }
   * existing ".const-group label" rule sets display:block and has higer
   * specificity than a lone class, so a lone class would silently lose and the
   *checkbox would drop onto its own line above the text. */
-.const-group.ssc-toggle {
+.const-group .ssc-toggle {
     display:        flex;
     align-items:    center;
     gap:            4px;

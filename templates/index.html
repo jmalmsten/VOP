@@ -482,7 +482,7 @@
                             <label class="ssc-toggle" title="Screen Stretch Correction. Leave this OFF if the projection monitor shows the pictures with square pixels (the VOP then assumes the screen has the same shape as the resolution that is picked). Turn it ON when the monitor stretches a non-native resolution to fill its screen (e.g. 640x480 stretched across a 16:9 panel): the VOP then pre-squeezes everything so circles stay round on the screen.">
                                 <input type="checkbox" id="ssc_enabled" data-no-job onchange="changeSSC()"> Screen Stretch Correction
                             </label>
-                            <select id="ssc_source" class="ssc-source" data-no-job onchange="changeSSC()" title="Where the shape of the screen comes from. Only change this if the screen itself applies a non-square pixel aspect ratio outside the VOP's control (for example a composite CRT, or a monitor with its own scaler). 'Auto (EDID native)' uses the aspect of thepanel's native mode; 'Custom' let's you type the glass aspect yourself.">
+                            <select id="ssc_source" class="ssc-source" data-no-job onchange="changeSSC()" title="Where the shape of the screen comes from. Only change this if the screen itself applies a non-square pixel aspect ratio outside the VOP's control (for example a composite CRT, or a monitor with its own scaler). 'Auto (EDID native)' uses the aspect of the panel's native mode; 'Custom' let's you type the glass aspect yourself.">
                                 <option value="auto">Auto (EDID native)</option>
                                 <option value="custom">Custom</option>
                             </select>

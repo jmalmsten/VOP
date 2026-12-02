@@ -451,7 +451,7 @@ function applySSCVisibility() {
     const on = document.getElementById('ssc_enabled')?.checked;
     const custom = document.getElementById('ssc_source')?.value === 'custom';
     document.body.classList.toggle('ssc-on', !!on);
-    document.body.classList.toggle('ssc-custom', !!(on & custom))
+    document.body.classList.toggle('ssc-custom', !!(on && custom))
 }
 
 /* Pushes server state into the controls. Called from loadDisplayModes(),
