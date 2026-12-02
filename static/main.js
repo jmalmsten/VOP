@@ -447,6 +447,57 @@ async function loadDisplayModes() {
 /* SCREEN STRETCH CORRECTION (SSC) ---------------------------------
    Reveal the dropdown / custom boxes through body classes (the same
    mechanism as brk-mode /dre-mode), so the CSS owns what is visible. */
+function applySSCVisibility() {
+    const on = document.getElementById('ssc_enabled')?.checked;
+    const custom = document.getElementById('ssc_source')?.value === 'custom';
+    document.body.classList.toggle('ssc-on', !!on);
+    document.body.classList.toggle('ssc-custom', !!(on & custom))
+}
+
+/* Pushes server state into the controls. Called from loadDisplayModes(),
+   so the controls always show what the server actually has stored. */
+function syncSSCControls(ssc) {
+    if (!ssc) return;
+    document.getElementById('ssc_enabled').checked = !!ssc.enabled;
+    document.getElementById('ssc_source').value = ssc.source;
+    document.getElementById('ssc_x').value = ssc.x;
+    document.getElementById('ssc_y').value = ssc.y;
+    applySSCVisibility();
+}
+
+/* Shared handler for all four SSC controls. No engine restart is needed:
+   the engine re-reads the setting on its next task / idle frame. */
+async function changeSSC() {
+    applySSCVisibility();
+    const x = parseFloat(document.getElementById('ssc_x').value);
+    const y = parseFloat(document.getElementById('ssc_y').value);
+    // A half-typed custom ratio must not be sent (the server would reject
+    // it): wait until both boxes hold positive numbers.
+    if (!(x > 0) || !(y > 0)) return;
+    try {
+        const r = await fetch('/display_ssc', {
+            method: 'POST',
+            headers: {'content-type': 'application/json'},
+            body: JSON.stringify({
+                enabled: document.getElementById('ssc_enabled').checked,
+                source:  document.getElementById('ssc_source').value,
+                x: x, y: y
+            })
+        });
+        if (!r.ok) {
+            const data = await r.json();
+            alert(data.message || 'Could not save the Screen Stretch Correction settings.');
+        }
+    } catch (e) {
+        console.error('SSC: request failed', e);
+    }
+
+    // Re-sync: shows what the server really stored, and the framing overlay
+    // (drawn for the old glass shape) is redrawn. Target AR / Fit F_OV_ are
+    // buttons the user re-presses on purpose, so we leave their output alone.
+    await loadDisplayModes();
+    if (typeof framing !== 'undefined') framing.refreshOverlay();
+}
 
 /* onchange handler. The engine restart takes several seconds and
    blanks the projection monitor, so the dropdown is locked until the
