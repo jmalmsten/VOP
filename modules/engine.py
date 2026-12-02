@@ -268,6 +268,11 @@ def run_persistent_engine():
     # native_mode is kept for the set_mode() fallback further down.
     edid_modes = dmodes.list_connected_modes()
     native_mode = dmodes.native_mode(edid_modes)     # None if the list is empty
+    
+    # (w, h) of the panel's native mode: the reference shape SSC's "auto
+    # (EDID native)" source use for the screen. None if the list is empty
+    native_wh = (native_mode['w'], native_mode['h']) if native_mode else None
+
     if edid_modes:
         log_audit(f"EDID mode list ({len(edid_modes)}): " + ", ".join(m['name'] for m in edid_modes))
         WIDTH, HEIGHT, why = dmodes.choose_boot_mode(edid_modes)
@@ -336,6 +341,19 @@ def run_persistent_engine():
     # Same on-disk-IPC pattern the COMMAND_FILE already uses - keeps
     # the daemon architecture single-paradigm.
     DISPLAY_INFO_FILE = "/tmp/vop_display.json"
+
+    # SCREEN STRETCH CORRECTION (SSC)
+    # Returns (w, h) with the shape of the visible SCREEN. With SSC off this is
+    # just (WIDTH, HEIGHT), so the callers below use it unconditionally. With
+    # SSC on, the frustum / idle layout / probe preview are built for the screen
+    # shape, which counters the panel's stretch-to-fill: rendering with the
+    # screen aspect squeezes x by mode_aspect/screen_aspect in clip space, and
+    # the panel's own scalingthen stretchs it back to true proportions.
+    # Locked up on every call (cheap: mtime-cached) so toggling SSC in the GUI
+    # applies on the net frame /task without restarting the enginge.
+    def screen_wh():
+        return dmodes.screen_size(WIDTH, HEIGHT, native_wh)
+     
     try:
         with open(DISPLAY_INFO_FILE, 'w') as f:
             json.dump({'width': WIDTH, 'height': HEIGHT}, f)
@@ -551,6 +569,11 @@ def run_persistent_engine():
             # hardcoded Z*Y*X behavior exactly, so jobs saved before this
             # feature existed render identically.
             rot_order = job_data.get('rot_order', 'XYZ')
+
+            # Screen shape for this task (see screen_wh above). Read once per
+            # task so every frame of the exposure uses the same geometry even
+            # if somebody flips SSC mid-run.
+            screen_w, screen_h = screen_wh()
 
             # Announce rendering state to the UI via the heartbeat file
             with open("/tmp/vop_heartbeat", "w") as hbf:
@@ -783,7 +806,7 @@ def run_persistent_engine():
                     fbo.clear(0.0, 0.0, 0.0, 1.0)
                     mvp = vmath.get_frustum_fit_matrix(
                         float(job_data.get('fov', 45)), asp, world_scale,
-                        mst_p, mst_r, lcl_p, lcl_r, WIDTH, HEIGHT,
+                        mst_p, mst_r, lcl_p, lcl_r, screen_w, screen_h,
                         par_x=render_par_x, par_y=render_par_y,
                         rot_order=rot_order)
                     prog['mvp'].write(mvp)
@@ -813,7 +836,7 @@ def run_persistent_engine():
                     mvp_mag = np.eye(4, dtype='f4').tobytes()
                 else:
                     mvp_mag = vmath.get_frustum_fit_matrix(float(job_data.get('fov', 45)), asp_mag, mag_scale,
-                                                        st['p'], st['r'], st['lp'], st['lr'], WIDTH, HEIGHT,
+                                                        st['p'], st['r'], st['lp'], st['lr'], screen_w, screen_h,
                                                         par_x=render_par_x, par_y=render_par_y,
                                                         rot_order=rot_order)
                 
@@ -2053,6 +2076,14 @@ def run_persistent_engine():
                     img_data = np.frombuffer(raw_bytes, dtype=np.uint8).reshape((HEIGHT, WIDTH, 4))
                     img_data = cv2.flip(img_data, 0)
                     img_data = cv2.cvtColor(img_data, cv2.COLOR_RGBA2BGR)
+
+                    # SSC the framebuffer holds the mode-shaped, pre-squeezed
+                    # image. The panel will stretch it to the screen shape, so
+                    # do the same here; the preview then shows what the camera
+                    # sees. A no-op when SSC is off (screen == mode)
+                    if (screen_w, screen_h) != (WIDTH, HEIGHT):
+                        img_data = cv2.resize(img_data, (screen_w, screen_h),
+                                              interpolation=cv2.INTER_AREA)
 
                     # JPG-level unsqueeze. Forwards the same PAR and
                     # toggle values that were used to render. With
@@ -3317,7 +3348,10 @@ def run_persistent_engine():
                 ctx.disable(moderngl.BLEND)
                 # Panel aspect -> circular centre target on 3:2 / 16:9 panels.
                 # float() guards against any chance of integer division.
-                cal_prog['u_aspect'].value = WIDTH / float(HEIGHT)
+                # SSC: use the screen shape so the circle is round on the screen.
+                _sw, _sh = screen_wh()
+                cal_prog['u_aspect'].value = _sw / float(_sh)
+
                 cal_vao.render(moderngl.TRIANGLE_STRIP)
                 pygame.display.flip()
                 time.sleep(1 / 60)   # same 60fps throttle as the logo path
@@ -3385,7 +3419,8 @@ def run_persistent_engine():
             # NDC stretch that happens on non-square screens. Reading from 
             # WIDTH/HEIGHT (set during EDID discovery) keeps the logo 
             # correctly-proportioned on any panel - 16:9, 3:2, UHD, etc.
-            mvp[0, 0] = 0.4 * asp_logo / (WIDTH / HEIGHT)
+            _sw, _sh = screen_wh()  # SSC-aware screen shape
+            mvp[0, 0] = 0.4 * asp_logo / (_sw / _sh)
             mvp[1, 1] = 0.4
             mvp[3, 0] = idle_x
             mvp[3, 1] = idle_y
@@ -3439,6 +3474,7 @@ def run_persistent_engine():
                 # Height = width * screen_aspect / text_aspect. This is the old
                 # width formula solved for height instead, so glyphs stay
                 # undistorted on any panel (16:9, 3:2, UHD...).
+                _sw, _sh = screen_wh()      # SSC-aware screen shape
                 ip_mvp[1, 1] = ip_half_w * (WIDTH / HEIGHT) / asp_ip
 
                 # ---- POSITION: fully below the logo, never overlapping ----

@@ -118,27 +118,134 @@ def native_mode(modes):
     return next((m for m in modes if m['native']), None)
 
 
+# ---------------------------------------------------------------------
+# THE CONFIG FILE (display_mode.json)
+# One small JSON file holds every machine-level display choice:
+#     {"mode": "1280x720", "ssc": true, "ssc_source": "auto",
+#      "ssc_x": 4.0, "ssc_y": 3.0}
+# Reading goes through a tiny mtime cache because the engine's idle loop asks
+# for the stretch factor every frame; a stat() per frame is free, re-parsing
+# JSON 60 times a second is not.
+# ---------------------------------------------------------------------
+_cfg_cache = {'mtime': None, 'data': {}}
+
+
+def _read_cfg():
+    """The whole config dict ({} if the file is missing or unreadable."""
+    try:
+        mtime = os.stat(DISPLAY_MODE_FILE).st_mtime_ns
+    except OSError:
+        _cfg_cache.update(mtime=None, data={})
+        return
+    if mtime != _cfg_cache['mtime']:
+        try:
+            with open(DISPLAY_MODE_FILE, "r") as f:
+                data = json.load(f)
+            if not isinstance(data, dict):
+                data = {}
+        except (OSError, ValueError):
+            data = {}
+        _cfg_cache.update(mtime=mtime, data=data)
+    return dict(_cfg_cache['data'])
+
+
+def _write_cfg(cfg):
+    """Writes the whole dict, or removes the file when nothing is left in it."""
+    if not cfg:
+        try:
+            os.remove(DISPLAY_MODE_FILE)
+        except FileNotFoundError:
+            pass
+        return
+    # Write-then-rename so the engine can never read a half-written file.
+    tmp = DISPLAY_MODE_FIL_E + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(cfg, f)
+    os.replace(tmp, DISPLAY_MODE_FILE)
+
+
 def load_saved_name():
     """The saved mode name (e.g. '1280x720'), or None if nothing is saved/readable."""
-    try:
-        with open(DISPLAY_MODE_FILE, "r") as f:
-            return str(json.load(f).get('mode', '')).strip().lower() or None
-    except (OSError, ValueError, AttributeError):
-        return None
+    return str(_read_cfg().get('mode', '')).strip().lower() or None
 
 
 def save_name(name):
-    with open(DISPLAY_MODE_FILE, "w") as f:
-        json.dump({'mode': str(name).strip().lower()}, f)
+    cfg = _read_cfg()
+    cfg['mode'] = str(name).strip().lower()     # keep the SSC keys untouched
+    _write_cfg(cfg)
 
 
 def clear_saved():
-    """Forget the saved choice, so the next boot goes back to native."""
-    try:
-        os.remove(DISPLAY_MODE_FILE)
-    except FileNotFoundError:
-        pass
+    """Forget the saved MODE, so the next boot oges back to native.
+    The SSC settings are about the screen, not the mode, so they stay."""
+    cfg = _read_cfg()
+    cfg.pop('mode', None)
+    _write_cfg(cfg)
 
+
+# ---------------------------------------------------------------------
+# SCREEN STRETCH CORRECTION (SSC)
+# When a panel is driven at a non-native mode (640x480 on a 3:2 panel) it
+# usually scales the picture to fill the screen, so the pixels stop being
+# square. The screen shape is what the camera actually sees, so SSC tells every
+# aspect calculation to use the SCREEN aspect instead of the mode's aspect.
+#   factor = screen_aspect / mode_aspect     (1.0 = no stretch)
+# ---------------------------------------------------------------------
+def load_ssc():
+    """SSC settings with defaults filled in:
+    {'enabled': bool, 'source': 'auto'|'custom', 'x': float, 'y': float}"""
+    cfg = _read_cfg()
+    def _pos(v, default):
+        try:
+            v = float(v)
+            return v if v > 0 else default
+        except (TypeError, ValueError):
+            return default
+    source = cfg.get('ssc_source', 'auto')
+    return {
+        'enabled': bool(cfg.get('ssc', 'auto', False)),
+        'source': source if source in ('auto', 'custom') else 'auto',
+        'x': _pos(cfg.get('ssc_x'), 4.0),
+        'y': _pos(cfg.get('ssc_y'), 3.0),
+    }
+
+
+def save_ssc(enabled, source, x, y):
+    """Stores the SSC settings next to the saved mode. Raises ValueError on a custom ratio that is not a positive number, so junk never reaches the disk."""
+    if source not in ('auto', 'custom'):
+        raise ValueError("source must be 'auto' or 'custom'")
+    x, y = float(x), float(y)
+    if not (x > 0 and y > 0) or x != x or y != y or x > 1e6 or y > 1e6:
+        raise ValueError("custom aspect needs two positive numbers")
+    cfg = _read_cfg()
+    cfg.update(ssc=bool(enabled), ssc_source= source, ssc_x=x, ssc_y=y)
+    _write_cfg(cfg)
+
+def screen_size(mode_w, mode_h, native_wh):
+    """
+    The shape of the visible screen as a (w, h) pair, in the units of the mode.
+    Height stays equal to the mode height; width is adjusted so w/h equals the
+    screen aspect. With SSC off this returns (mode_w, mode_h) unchanged, which
+    is why every caller can use it unconditionally.
+
+    native_wh is the EDID-native (w, h) used by the 'auto' source; if it is
+    None (no mode list) auto falls back to "no correction".
+    """
+    ssc= load_ssc()
+    if not ssc['enabled']:
+        return int(mode_w), int(mode_h)
+    if ssc ['source'] == 'custom':
+        screen_ar = ssc['x'] / ssc['y']
+    elif native_wh and native_wh[1] > 0:
+        screen_ar = native_wh[0] /float(native_wh[1])
+    else:
+        return int(mode_w), int(mode_h)
+    return max(1, int(round(mode_h * screen_ar))), int(mode_h)
+
+def stretch_factor(mode_w, mode_h, native_wh):
+    """screen_aspect / mode_aspect (1.0 when SSC is off or already native)."""
+    sw, sh = screen_size(mode_w, mode_h, native_wh)
+    return (sw /float(sh)) / (mode_w / float(mode_))
 
 def choose_boot_mode(modes):
     """Picks the mode the engine should open at boot. Returns (w, h, reason).

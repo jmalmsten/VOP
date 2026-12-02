@@ -696,6 +696,21 @@ def get_display_size():
         # window is small but worth handling cleanly.
         return (1920, 1080)
 
+def get_panel_size():
+    """
+    The shape of the visible SCREEN as (w, h). Identical to get_display_size()
+    unless Screen Stretch Correction is on, in which case the width is
+    adjusted so w/h is the glass aspect. Use this wherever the code means
+    "what shape does the camera see" (Fit/Fill FOV, Cam Mag ingest, Target
+    AR, preveiw placeholders); keep get _display_size() for the real pixel
+    size of the mode.
+    """
+    w, h = get_display_size()
+    modes = dmodes.list_connected_modes()
+    nat = dmodes.native_mode(modes)
+    return dmodes.glass_size(w, h, (nat['w'], nat['h']) if nat else None)
+    
+
 def calculate_static_fit_scale(fov, ref_z, img_aspect, mode="fit",
                                screen_width=1920, screen_height=1080,
                                par_x=1.0, par_y=1.0):

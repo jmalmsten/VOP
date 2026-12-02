@@ -22,6 +22,8 @@ If you noticed that things jumped from v26.1.3 to 26.2.4 without a release. It's
 
 - **Patch 13: Added Projection Monitor Resolution switching. -** This feature is both to enable users to sacrifice the resolution of the VOP for the exposure while gaining fps during said exposure. And it is in preparation of another fun little feature I have in mind (tbd). 
 
+- **Patch 14: Added Screen Stretch Correction (SSC). -** This came up as a need as patch 13 revealed that my particular projection hdmi screen adds a stretch to non-native images to fill its screen. This messes with the aspect ratio math down the line. So with this new control, the user can tell the VOP what the screen itself does to the image that the VOP can't control directly. This comes as in the form of a multi stage menu. It defaults to Off. That just naively assumes the screen shows the pixels its fed 1:1 in PAR. When active. We have a new dropdown to use Auto or Custom. Auto is defaulted, and that tries to use the native resolution to guess what the screen is trying to fit the image into. Custom lets you manually type in a w:h Aspect Ratio in case neither Off or Auto gives the correct shape. 
+
 ## Changed:
 
 - **Patch 1: Fixing layout -** Rearranged a few of the sections to better use the screen real estate. 
