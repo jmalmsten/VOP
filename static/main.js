@@ -432,12 +432,21 @@ async function loadDisplayModes() {
         opt.textContent = m.name + (m.native ? ' - native' : '') + (m.interlaced ? ' - interlaced' : '');
         sel.appendChild(opt);
     }
+
+    // Fill the SSC controls from the same payload so one fetch keeps the
+    // whole "Projection" block in sync with the server.
+    syncSSCControls(info.ssc);
+    
     sel.value = info.selected;
     // Remembered so a failed change can snap back, and so the change
     // handler can ignore a "change" to the value that is already live.
     sel.dataset.current = sel.value;
     sel.disabled = false;
 }
+
+/* SCREEN STRETCH CORRECTION (SSC) ---------------------------------
+   Reveal the dropdown / custom boxes through body classes (the same
+   mechanism as brk-mode /dre-mode), so the CSS owns what is visible. */
 
 /* onchange handler. The engine restart takes several seconds and
    blanks the projection monitor, so the dropdown is locked until the

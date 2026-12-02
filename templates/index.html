@@ -32,7 +32,7 @@
 <head>
     <meta charset="UTF-8">
     <title>VOP v26.2</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=57">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=58">
 </head>
 <body>
     <div class="container">
@@ -468,6 +468,32 @@
                         <div class="const-group"><label>Projection Res</label><select id="display_mode" data-no-job onchange="changeDisplayMode(this)" title="Resolution the projection monitor runs at. Lists every mode the panel reports in its EDID; the native mode is the default. Changing it restarts the engine (about 10 seconds) and is refused while an exposure is running. Interlaced entries may simply select the progressive mode of the same size. The choice is remembered across reboots.">
                             <option value="">Loading...</option>
                         </select></div>
+
+                        <!-- SCREEN STRETCHC CORRECTION (SSC)
+                             Three layers, each revealed by a body class that
+                             main.js toggles in applySSCVisibility():
+                               1. the checkbox (always visible)
+                               2. #ssc_source dropdown  - body.ssc-on
+                               3. #ssc_x : #ssc_y boxes - body.ssc-on.ssc-custom
+                            data-no-job on every control keeps these settings out of current_job.json,
+                            same as Projection Res above.
+                        -->
+                        <div class="const-group ssc-group">
+                            <label class="ssc-toggle" title="Screen Stretch Correction. Leave this OFF if the projection monitor shows the pictures with square pixels (the VOP then assumes the screen has the same shape as the resolution that is picked). Turn it ON when the monitor stretches a non-native resolution to fill its screen (e.g. 640x480 stretched across a 16:9 panel): the VOP then pre-squeezes everything so circles stay round on the screen.">
+                                <input type="checkbox" id="ssc_enabled" data-no-job onchange="changeSSC()"> Screen Stretch Correction
+                            </label>
+                            <select id="ssc_source" class="ssc-source" data-no-job onchange="changeSSC()" title="Where the shape of the screen comes from. Only change this if the screen itself applies a non-square pixel aspect ratio outside the VOP's control (for example a composite CRT, or a monitor with its own scaler). 'Auto (EDID native)' uses the aspect of thepanel's native mode; 'Custom' let's you type the glass aspect yourself.">
+                                <option value="auto">Auto (EDID native)</option>
+                                <option value="custom">Custom</option>
+                            </select>
+                            <div class="ssc-custom-row">
+                                <input type="number" step="any" min="0" id="ssc_x" value="4" data-no-job onchange="changeSSC()" title="Screen aspect, width part (4 in 4:3).">
+                                <span class="par-colon">:</span>
+                                <input type="number" step="any" min="0" id="ssc_y" value="3" data-no-job onchange="changeSSC()" title="Screen aspect, height part (3 in 4:3).">
+                            </div>
+                        </div>
+
+
                         <hr class="section-divider">
 
                         <!-- ANAMORPHIC PIXEL ASPECT RATIO
@@ -638,7 +664,7 @@
         </div>
         <!-- {% include 'sections/cheat-sheet.html' %} -->
     </div>
-    <script src="{{ url_for('static', filename='main.js') }}?v=87"></script>
+    <script src="{{ url_for('static', filename='main.js') }}?v=88"></script>
     <!-- Page navigation handler. The Calibration page logic
              lives in main.js, but this small toggle is
              page-structural and stays here to avoid coupling

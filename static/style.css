@@ -1405,7 +1405,8 @@ body.adm-mode .adm-step-row    { display: flex; }
  * default to 100% width which would break the row layout, so we shrink the
  * PAR fields explicitly (similar to the #black_clip override above). */
 #par_x, #par_y,
-#target_ar_x, #target_ar_y {
+#target_ar_x, #target_ar_y,
+#ssc_x, #ssc_y {
     width:              60px;
 }
 
@@ -1432,6 +1433,45 @@ body.adm-mode .adm-step-row    { display: flex; }
      * and shove everything off-screen. Lock it to native size. */
     width:              auto;
     margin:             0;
+}
+
+/* SCREEN STRETCH CORRECTION (SSC)
+ * Progressive disclosure, driven by body classes in main.js
+ * (applySSCVisibility): the checkbox is always shown, the source dropdown
+ * only with body.ssc-on, and the custom aspect boxes only with
+ * body.ssc-on.ssc-custom. Same display:none-by-default pattern as
+ * .dre-probe-controls. */
+
+ /* ".const-group .ssc-toggle" (not plain ".ssc-toggle") son purpose: the
+  * existing ".const-group label" rule sets display:block and has higer
+  * specificity than a lone class, so a lone class would silently lose and the
+  *checkbox would drop onto its own line above the text. */
+.const-group.ssc-toggle {
+    display:        flex;
+    align-items:    center;
+    gap:            4px;
+    cursor:         pointer;
+}
+.ssc-toggle input[type=checkbox] {
+    /* .const-group input would stretch the box to 100% width. */
+    width:  auto;
+    margin: 0;
+}
+.ssc-source {
+    display:    none;
+    margin-top: 4px;
+}
+.ssc-custom-row{
+    display:        none;
+    align-items:    center;
+    gap:            4px;
+    margin-top:     4px;
+}
+body.ssc-on .ssc-source {
+    display:    block;
+}
+body.ssc-on.ssc-custom .ssc-custom-row {
+    display:    flex;
 }
 
 /* Live-preview toggle under Execute Sequence. A small inline

@@ -709,7 +709,7 @@ def get_panel_size():
     modes = dmodes.list_connected_modes()
     nat = dmodes.native_mode(modes)
     return dmodes.glass_size(w, h, (nat['w'], nat['h']) if nat else None)
-    
+
 
 def calculate_static_fit_scale(fov, ref_z, img_aspect, mode="fit",
                                screen_width=1920, screen_height=1080,
@@ -1284,7 +1284,7 @@ def upload_cam_mag():
     # 2. Monitor resolution from EDID. get_display_size() handles
     #    its own fallback (1920x1080) if /tmp/vop_display.json
     #    isn't there yet, so we don't double-handle.
-    mon_w, mon_h = get_display_size()
+    mon_w, mon_h = get_panel_size()
     
     # 3. Input video dimensions for the PAR recommendation. This
     #    can return None if the file is exotic - in that case we
@@ -1447,7 +1447,7 @@ def calculate_fit():
         # what the engine is actually rendering into. Without this, Fit/Fill
         # FOV would compute against a fictional 1920x1080 frustum and the
         # button would set the user a few degrees off on a 3:2 or UHD panel.
-        screen_w, screen_h = get_display_size()
+        screen_w, screen_h = get_panel_size()
         req_scale = calculate_static_fit_scale(fov, ref_z, aspect, mode=mode,
                                                screen_width=screen_w,
                                                screen_height=screen_h,
@@ -1570,10 +1570,18 @@ def display_info():
     # the engine's EDID-published resolution (cached after first call); cam_w/
     # cam_h come from the feed module so the viewBox always tracks the actual
     # stream resolution even if we retune it later.
-    w, h = get_display_size()
+    #
+    # monitor_w/h are the Screen shape (get_panel_size): with Screen Stretch
+    # Correction on, that is what the camera sees, and every aspect
+    # calculation in main.js reads these two fields. mode_w/h are the real
+    # pixel size of the active mode
+    w, h = get_panel_size()
+    mw, mh = get_display_size()
     return jsonify({
         "monitor_w": w,
         "monitor_h": h,
+        "mode_w": mw,
+        "mode_h": mh,
         "cam_w": camera_feed.FEED_WIDTH,
         "cam_h": camera_feed.FEED_HEIGHT,
     })
@@ -1597,12 +1605,34 @@ def get_display_modes():
     else:
         selected = f"{w}x{h}"
 
+    nat = dmodes.native_mode(modes)
     return jsonify({
         "modes": modes,
         "selected": selected,
         "active_w": w,
         "active_h": h,
+        # Native size, so the GUI can show wht "Auto (EDID native)" means
+        "native_w": nat['w'] if nat else w,
+        "native_h": nat['h'] if nat else h,
+        # Screen Stretch Correction settings for the checkbox / dropdown / boxes
+        "ssc": dmodes.load_ssc(),
     })
+
+@app.route('/display_ssc', methods=["POST"])
+def set_display_ssc():
+    # Screen Stretch Correction settings. Unlike /display_mode this needs no
+    # engine restart: the engine re-reads the (mtime-cached) config each task
+    # and each idle frame, so the change shows on the next render.
+    d = request.json or {}
+    try:
+        dmodes.save_ssc(bool(d.get('enabled', False)),
+                        str(d.get('source' 'auto')),
+                        d.get('x', 4), d.get('y', 3 ))
+    except (TypeError, ValueError) as e:
+        return jsonify({"status": "error", "message": str(e)}), 400
+    print(f"\n[VOP SERVER] ACTION: SET SSC -> {dmodes.load_ssc()}")
+    pw, ph = get_panel_size()
+    return jsonify({"status": "ok", "ssc": dmodes.load_ssc(), "panel_w": pw, "panel_h": ph})
 
 @app.route('/display_mode', methods=["POST"])
 def set_display_mode():
@@ -1782,7 +1812,7 @@ def cam_probe():
             # uses object-fit:contain so source dimensions don't really 
             # affect display size, but matching keeps things tidy and 
             # makes the placeholder layout look right at any panel size.
-            ph_w, ph_h = get_display_size()
+            ph_w, ph_h = get_panel_size()
 
             # Background: very dark gray (BGR), close to --bg-panel from
             # style.css. Pure black would be visually indistinguishable
@@ -2094,7 +2124,7 @@ def write_branding_preview():
     # dimensions as a real preview. probe_img uses object-fit:contain so exact
     # size isn't critical, but matching avoids the panel visibly resizing when
     # switching between this and a live probe.
-    disp_w, disp_h = get_display_size()
+    disp_w, disp_h = get_panel_size()
     out_jpg = os.path.join(BASE_DIR, "static", "probe_live.jpg")
 
     # Pure-black canvas (BGR, cv2's channel order). Shape is (H, W, 3). This is
