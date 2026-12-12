@@ -22,6 +22,7 @@ __pycache__/
 *.py[cod]
 *.pyo
 *.pyd
+*.cube
 
 # --- System & Trash Junk ---
 .fuse_hidden*
