@@ -25,17 +25,17 @@ Description:    Measurement orchestration for the loop-linearisation LUTs.
                 So each step gets its own exposure, picked from a ladder of
                 powers of two around t_peak:
 
-                    exposure = t_peakl * 2 ** rung      (rung 0 = t_peak)
+                    exposure = t_peak * 2 ** rung      (rung 0 = t_peak)
                 
                 A sensor integrates light linearly in time (reciprocity), so
                 a reading taken at rung r is put back on the t_peak scale by
                 removing that exposure's black level and dividing by 2** r:
 
-                    equivalent = black_Äat_t_peak
+                    equivalent = black_at_t_peak
                                + (raw - black_at_rung) / 2 ** r
 
                 Powers of two keep the ratio exact and mean only a handful of
-                distinct exposures nead a black measurement.
+                distinct exposures need a black measurement.
 """
 ###########################################################################
 #
@@ -83,7 +83,7 @@ LUT_SIZE = 1024
 # enough that the reading sits well above the noise. The window is wider than
 # a factor of two on purpose: a reading just under WIN_LOW doubles to under
 # WIN_HIGH, and one just over WIN_HIGH halves to over WIN_LOW, so the
-# retake logic can never ping-pong between two rugns.
+# retake logic can never ping-pong between two rungs.
 WIN_LOW  = 0.30
 WIN_MID  = 0.55
 WIN_HIGH = 0.85
@@ -132,7 +132,7 @@ def deviation_lstar(codes, readings, target_gamma):
     codes       : the wanted grey codes, ascending, 0..255
     readings    : array (len(codes), 3) of equivalent readings (see module doc)
 
-    black and white come from thte readings themselves (first and last row),
+    black and white come from the readings themselves (first and last row),
     so this judges the SHAPE of the loop, not its absolute brightness.
 
     Returns (max deviation, code of the worst step, channel index of it).
@@ -156,7 +156,7 @@ def compose_pre(prev, corr):
     leftover correction. Applying that on top of the existing one is
     composition, not replacement.
 
-    prev, corr : arrays (3, size), inputs and outputs bot 0..1.
+    prev, corr : arrays (3, size), inputs and outputs both 0..1.
     """
 
     grid = np.linspace(0.0, 1.0, prev.shape[1])
@@ -172,7 +172,7 @@ def codes_to_send(codes, pre):
     the screen through the pre-display LUT.
 
     Rounded to integers here, exactly as the framebuffer will round them, so
-    what is measured includes the 8-bit quantisation. Prentending the panel
+    what is measured includes the 8-bit quantisation. Pretending the panel
     could take fractional codes would make the verification dishonest.
     """
 
@@ -180,7 +180,7 @@ def codes_to_send(codes, pre):
     table = {}
     for c in codes:
         table[c] = tuple(
-            int(min(255, max(0, round(255.0 * float(np.interp(c /25.0, grid, pre[ch]))))))
+            int(min(255, max(0, round(255.0 * float(np.interp(c /255.0, grid, pre[ch]))))))
             for ch in range(3)
         )
     return table
@@ -267,14 +267,14 @@ def _run_pass(m, codes, send_table, label, progress):
 
     for k, c in enumerate(steps): 
         if progress:
-            progress(f"{label} code{c}", k, n + 1, _eta(n - k + 5))
+            progress(f"{label} code{c} ", k, n + 1, _eta(n - k + 5))
         attempts    = m.measure_step(send_table[c], rung)
         results[c]  = attempts
         rung        = attempts[-1][0]
         r_used, raw = attempts[-1]
         m.log(f"LUT | {label} code {c:3d} send={send_table[c]} "
               f"rung {r_used} ({m.exposure(r_used):.3f}s) "
-              f"max={raw.max():3f}"
+              f"max={raw.max():.3f}"
               f"{' retakes=' + str(len(attempts) - 1) if len(attempts) > 1 else ''}")
     
     # A black reading for every exposure the wedge used. Black grows with
@@ -283,7 +283,7 @@ def _run_pass(m, codes, send_table, label, progress):
     blacks  = {}
     for i, r in enumerate(rungs):
         if progress:
-            progress(f"{label} black @ {m.exposure(3):.2f}s", n, n + 1, _eta(len(rungs) - i + 1))
+            progress(f"{label} black @ {m.exposure(r):.2f}s", n, n + 1, _eta(len(rungs) - i + 1))
         blacks[r] = m.grab((0, 0, 0), r)
     b0 = blacks[0]
 
@@ -306,6 +306,8 @@ def _run_pass(m, codes, send_table, label, progress):
         (ra, rawa), (rb, rawb) = att[0], att[-1]
         if rawa.max() > RECIP_CLIP or rawb.max() > RECIP_CLIP:
             continue
+        if (rawa - blacks[ra]).max() < RECIP_MIN_RAW_SIGNAL:
+            continue
         sa = to_equivalent(rawa, ra) - b0
         sb = to_equivalent(rawb, rb) - b0
         ch = int(np.argmax(sb))
@@ -319,7 +321,7 @@ def _run_pass(m, codes, send_table, label, progress):
     if progress:
         progress(f"{label} drift check", n, n +1, _eta(1))
     white2 = m.grab(send_table[255], white_rung)
-    s1 = to_equivalent(white_raw, white_rung)
+    s1 = to_equivalent(white_raw, white_rung) - b0
     s2 = to_equivalent(white2, white_rung) - b0
     ok = s1 > RECIP_MIN_SIGNAL
     drift = float (np.max(np.abs(s2[ok] /s1[ok] - 1.0))) if ok.any() else 0.0
@@ -382,7 +384,7 @@ def run_calibration(capture, t_peak, log, progress=None, max_passes=4,
     codes = tuple(codes)
     if t_peak <= 0:
         return {'ok': False, 'reason': 'no_t_peak',
-                'message': "novalid t_peak - run ACB first"}
+                'message': "no valid t_peak - run ACB first"}
     
     rung_max = 0
     if max_exposure_s > t_peak:
@@ -424,16 +426,16 @@ def run_calibration(capture, t_peak, log, progress=None, max_passes=4,
         if pass_no == 1 and float(res['readings'][-1].max()) < 0.80:
             # Not fatal: the LUT is still built correctly, it just describes
             # a loop whose white sits low on the sensor at t_peak. But it
-            # almost always means the monitor settings changeed since ACB.
-            log(f"LUT | WARNING: white reads only {foat(res['readings'][-1].max()):.2f} "
+            # almost always means the monitor settings changed since ACB.
+            log(f"LUT | WARNING: white reads only {float(res['readings'][-1].max()):.2f} "
                 f"at t_peak - t_peak looks stale. Re-run ACB for a LUT "
                 f"that matches how jobs are exposed")
         if res['drift'] > 0.03:
             log("LUT | WARNING: white drifted more than 3% during this pass - "
                 "let the monitor warm up and run again")
         if res['recip_max'] > 0.03:
-            log("LUT | WARNING: readings at different exposures disagree by more than 3% -"
-                "the shadow end of the LUT is not trustworth (exposure limit or sensor?)")
+            log("LUT | WARNING: readings at different exposures disagree by more than 3% - "
+                "the shadow end of the LUT is not trustworthy (exposure limit or sensor?)")
         
         if pass_no == 1:
             # The open-loop result. this is the LUT for the loop as it is today,
@@ -477,6 +479,7 @@ def _result(m, history, best, post_open, worst, converged, reason,
         'black':                    [float(v) for v in r[0]],
         'white':                    [float(v) for v in r[-1]],
         'reciprocity_max':          worst['recip'],
+        'drift_max':                worst['drift'],
         'floor_limited_steps':      worst['floor_limited'],
         'captures':                 m.captures,
         'rung_max':                 rung_max,
