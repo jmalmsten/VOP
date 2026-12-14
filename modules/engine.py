@@ -2976,30 +2976,31 @@ def run_persistent_engine():
                             raise lcal.captureFailed("no usable DNG from the camera")
                         return m['channel_means']
 
-                        def _lut_progress(msg, current, total, eta_s):
-                            # Feeds the status bar on every page. total is never 0
-                            # (the bar divides by it).
-                            with open("/tmp/vop_heartbeat", "w") as hbf:
-                                json.dump({"current": current, "total": total,
-                                           "eta": int(eta_s), "est_mb": 0.0,
-                                           "msg": msg}, hbf)
-                                           
-                        if not t_peak:
-                            lut_res = {'ok': False, 'reason': 'no_t_peak',
-                                       'message': "No t_peak stored. Run ACB first."}
-                            log_audit("LUT | No t_peak in calibration.json - run ACB first")
-                        else:
-                            lut_res = lcal.run_calibration(
-                                _lut_capture, float(t_peak), log_audit,
-                                progress=_lut_progress,
-                                max_passes=lut_max_passes,
-                                target_dl=lut_target_dl,
-                                max_exposure_s=lut_max_exp_s)
-                        if lut_res['ok']:
-                            # Arrays first, summary second: if the second write
-                            # failed, the stale summary would at worst describe
-                            # the previous LUT, never a LUT that is not on disk.
-                        cstore.save_loop_luts(static_dir, {
+                    def _lut_progress(msg, current, total, eta_s):
+                        # Feeds the status bar on every page. total is never 0
+                        # (the bar divides by it).
+                        with open("/tmp/vop_heartbeat", "w") as hbf:
+                            json.dump({"current": current, "total": total,
+                                        "eta": int(eta_s), "est_mb": 0.0,
+                                        "msg": msg}, hbf)
+                                        
+                    if not t_peak:
+                        lut_res = {'ok': False, 'reason': 'no_t_peak',
+                                'message': "No t_peak stored. Run ACB first."}
+                        log_audit("LUT | No t_peak in calibration.json - run ACB first")
+                    else:
+                        lut_res = lcal.run_calibration(
+                            _lut_capture, float(t_peak), log_audit,
+                            progress=_lut_progress,
+                            max_passes=lut_max_passes,
+                            target_dl=lut_target_dl,
+                            max_exposure_s=lut_max_exp_s)
+
+                    if lut_res['ok']:
+                        # Arrays first, summary second: if the second write
+                        # failed, the stale summary would at worst describe
+                        # the previous LUT, never a LUT that is not on disk.
+                        save_loop_luts(static_dir, {
                             'built': lut_stamp,
                             'size': int(lut_res['pre'].shape[1]),
                             'target_gamma': lut_res['target_gamma'],
@@ -3018,16 +3019,16 @@ def run_persistent_engine():
                             'captures', 'rung_max', 'rungs_used', 'target_gamma'
                         )}
                         lut_meta.update({'built': lut_stamp, 't_peak': float(t_peak),
-                                         'gain': gain, 'awb_r': awb_r, 'awb_b': awb_b})
+                                        'gain': gain, 'awb_r': awb_r, 'awb_b': awb_b})
                         cstore.save(static_dir, {
-                            'loop_lut_meta': lut meta,
-                            'loop_lut_status': {'ok': True, 'reason': lut_res['reason'],
-                            'message': '', 'time': lut_stamp},
+                        'loop_lut_meta': lut_meta,
+                        'loop_lut_status': {'ok': True, 'reason': lut_res['reason'],
+                                            'message': '', 'time': lut_stamp},
                         })
                         log_audit(f">>> LOOP LUT: {lut_res['raw_deviation']:.2f} -> "
-                                  f"{lut_res['final_deviation']:.2f} L* in "
-                                  f"{lut_res['passes']} pass(es) "
-                                  f"(converged={lut_res['converged']}) <<<")
+                                f"{lut_res['final_deviation']:.2f} L* in "
+                                f"{lut_res['passes']} pass(es) "
+                                f"(converged={lut_res['converged']}) <<<")
                     else:
                         # A refused run must not wipe the last good LUT, so
                         # only the status is written; loop_lut_meta stays.
@@ -3037,7 +3038,7 @@ def run_persistent_engine():
                                                 'time': lut_stamp}
                         })
                         log_audit(f">>> LOOP LUT REFUSED ({lut_res['reason']}): "
-                                  f"{lut_res['message']} <<<")
+                                f"{lut_res['message']} <<<")
 
 
                         
