@@ -60,6 +60,11 @@ import notifier  # best-effort phone push via self-hosted ntfy (modules/notifier
 # calibration tasks dispatched through this engine.
 import calibration_store as cstore
 
+# Orchestrates the loop-linearisation LUT measurement (modules/lut_calibrator.py). 
+# Pure logic: the camera and screen reach it only through the capture
+# callback the build_loop_lut task hands in.
+import lut_calibrator as lcal
+
 # Force Pygame to bypass X11 and use the hardware framebuffer directly
 os.environ["SDL_VIDEODRIVER"] = "kmsdrm"
 
@@ -2900,7 +2905,145 @@ def run_persistent_engine():
                     })
                     log_audit(f">>> WB: awb_r={awb_r:.4f} awb_b={awb_b:.4f} "
                               f"(passed={passed}) <<<")
-                              
+
+                elif task == 'build_loop_lut':
+                    # Calibration page: "BUILD LUT".
+                    # 
+                    # Measures how the whole loop (screen -> camera) turns
+                    # a grey code into a sensor value, and builds the LUTs
+                    # from that. The measurement logic lives in
+                    # modules/lut_calibrator.py; this block only supplies the
+                    # hardware side of it - show a colour, capture, return the
+                    # per-channel patch means - and stores the result.
+                    # 
+                    # Takes minutes (about 25 captures per pass, some of them 
+                    # long exposures, up to several passes). Panic stops it
+                    # like any other task.
+                    gain            = float(job_data.get('gain', 1.0))
+                    awb_r           = float(job_data.get('awb_r', 1.0))
+                    awb_b           = float(job_data.get('awb_b', 2.0))
+                    cam_res         = job_data.get('cam_res', '2028x1520')
+                    lut_max_passes  = int(job_data.get('max_passes', 4))
+                    lut_target_dl   = float(job_data.get('target_dl', 1.0))
+                    lut_max_exp_s   = float(job_data.get('max_exposure_s', 30.))
+
+                    # Side of the measured centre square as a fraction of the
+                    # frame. Bigger than the 0.05 of the peak-white routines use:
+                    # the screen is a flat field here, so a larger patch only
+                    # averages more noise away, and any vignetting is the same
+                    # for every step and cancels out of the normalised curve.
+                    lut_patch_fraction = 0.10
+
+                    lut_stamp   = datetime.datetime.now().isoformat(timespec='seconds')
+                    lut_cal     = cstore.load(Static_dir)
+                    t_peak      = lut_cal.get('t_peak')
+
+                    # T_peak is only meaningful for the gain/WB it was found
+                    # under (ACB stamps them). If they have cchanged, the white
+                    # anchor of this LUT will not match how jobs are exposed.
+                    lut_tm = lut_cal.get('t_peak_meta') or {}
+                    if lut_tm and (abs(lut_tm.get('gain', gain) - gain) > 1e-6
+                                   or abs(lut_tm.get('awb_r', awb_r) - awb_r) > 1e-3 
+                                   or abs(lut_tm.get('awb_b', awb_b) - awb_b) > 1e-3):
+                        log_audit("LUT | WARNING: gain/WB differ from what peak was"
+                                  "measured under - re-run ACB first for a matching LUT")
+                    def _lut_capture(send_rgb, exposure_s):
+                        # Flat full-screen color, same approach as the WB and
+                        # peak-white tasks: ctx.clear bypasses the timeline, so
+                        # no gels or layers touch what the camera sees. The
+                        # codes are integers, and k/255 survives the framebuffer's
+                        # float->8-bit rounding exactly
+                        ctx.screen.use()
+                        ctx.clear(send_rgb[0] / 255.0, send_rgb[1] / 255.0,
+                                  send_rgb[2] / 255.0, 1.0)
+                        pygame.display.flip()
+
+                        total_ms    = exposure_s * 1000.0
+                        buf_f       = "/tmp/vop_lut_buf.dng"
+                        cam_proc    = hw.trigger_capture(buf_f, total_ms, gain,
+                                      awb_r, awb_b, cam_res)
+                        hw.wait_for_sensor_prime()
+                        time.sleep(total_ms / 1000.0)
+                        hw.finish.capture(cam_proc)
+
+                        m   = cutil.measure_centre_brightness(
+                            buf, static_dir, patch_fraction=lut_patch_fraction,
+                            return_dict=True)
+                        # A failed capture comes back as a bright sentinel that
+                        # would pass for a clipped white. Never let that into a
+                        # LUT; the calibrator retries and then gives up. 
+                        if not m.get('ok'):
+                            raise lcal.captureFailed("no usable DNG from the camera")
+                        return m['channel_means']
+
+                        def _lut_progress(msg, current, total, eta_s):
+                            # Feeds the status bar on every page. total is never 0
+                            # (the bar divides by it).
+                            with open("/tmp/vop_heartbeat", "w") as hbf:
+                                json.dump({"current": current, "total": total,
+                                           "eta": int(eta_s), "est_mb": 0.0,
+                                           "msg": msg}, hbf)
+                                           
+                        if not t_peak:
+                            lut_res = {'ok': False, 'reason': 'no_t_peak',
+                                       'message': "No t_peak stored. Run ACB first."}
+                            log_audit("LUT | No t_peak in calibration.json - run ACB first")
+                        else:
+                            lut_res = lcal.run_calibration(
+                                _lut_capture, float(t_peak), log_audit,
+                                progress=_lut_progress,
+                                max_passes=lut_max_passes,
+                                target_dl=lut_target_dl,
+                                max_exposure_s=lut_max_exp_s)
+                        if lut_res['ok']:
+                            # Arrays first, summary second: if the second write
+                            # failed, the stale summary would at worst describe
+                            # the previous LUT, never a LUT that is not on disk.
+                        cstore.save_loop_luts(static_dir, {
+                            'built': lut_stamp,
+                            'size': int(lut_res['pre'].shape[1]),
+                            'target_gamma': lut_res['target_gamma'],
+                            'pre': lut_res['pre'].tolist(),
+                            'post_open': lut_res['post_open'].tolist(),
+                            'post_closed': lut_res['post_closed'].tolist,
+                            'codes': lut_res['readings_best'],
+                            'readings_best': lut_res['readings_best'],
+                        })
+                        # Everything small enough to read at a glance.
+                        lut_meta = {k: lut_res[k] for k in (
+                            'converged', 'reason', 'passes', 'best_pass',
+                            'deviation_history', 'raw_deviation', 'final_deviation',
+                            'worst_code', 'worst_channel', 'black', 'white',
+                            'reciprocity_max', 'drift_max', 'floor_limited_steps', 
+                            'captures', 'rung_max', 'rungs_used', 'target_gamma'
+                        )}
+                        lut_meta.update({'built': lut_stamp, 't_peak': float(t_peak),
+                                         'gain': gain, 'awb_r': awb_r, 'awb_b': awb_b})
+                        cstore.save(static_dir, {
+                            'loop_lut_meta': lut meta,
+                            'loop_lut_status': {'ok': True, 'reason': lut_res['reason'],
+                            'message': '', 'time': lut_stamp},
+                        })
+                        log_audit(f">>> LOOP LUT: {lut_res['raw_deviation']:.2f} -> "
+                                  f"{lut_res['final_deviation']:.2f} L* in "
+                                  f"{lut_res['passes']} pass(es) "
+                                  f"(converged={lut_res['converged']}) <<<")
+                    else:
+                        # A refused run must not wipe the last good LUT, so
+                        # only the status is written; loop_lut_meta stays.
+                        cstore.save(static_dir, {
+                            'loop_lut_status': {'ok': False, 'reason': lut_res['reason'],
+                                                'message': lut_res['message'],
+                                                'time': lut_stamp}
+                        })
+                        log_audit(f">>> LOOP LUT REFUSED ({lut_res['reason']}): "
+                                  f"{lut_res['message']} <<<")
+
+
+                        
+                                  
+                        
+
                 elif task == 'map_hot_pixels':
                     probe_f = float(job_data.get('probe_frame', 1))
                     st = timeline.get_state(probe_f)
