@@ -908,6 +908,12 @@ def measure_centre_brightness(buffer_file, static_dir, patch_fraction=0.05,
         'mean': 1.0,
         'per_channel_max': 1.0,
         'channel_maxes': (1.0, 1.0, 1.0),
+        # 'ok' tells callers whether this is a real measurement. The values
+        # above are deliberately "bright" sentinels for ACB's sake, which
+        # means a failed capture looks like a clipped white. A routine that
+        # needs real numbers (the loop LUT) must check this flag instead.
+        'ok': false,
+        'channel_means': (1.0, 1.0, 1.0),
     }
 
     if not os.path.exists(buffer_file):
