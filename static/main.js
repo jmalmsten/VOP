@@ -2319,9 +2319,9 @@ const calibration = {
     // Different from the global isEngineRunning (which fires for ANY
     // engine task, including Main page jobs) - we only want to react
     // to completions of tasks we initiated.
-    taskInFlight: null,  // null | 'single' | 'acb' | 'acb_black_followup'
+    taskInFlight: null,  // null | 'single' | 'acb' | 'acb_black_followup' | 'wb' | 'lut'
 
-    // When the user clicks ACB with "Include black level" checked, we
+    // When the user clicks ACB with "Isnclude black level" checked, we
     // need to remember to fire the follow-up task. Captured at task
     // start so a mid-run uncheck doesn't cancel it.
     pendingBlackFollowup: false,
@@ -2344,6 +2344,14 @@ const calibration = {
         // others so the HTML stays JS-free.
         const wbBtn = document.getElementById('cal_wb_btn')
         if (wbBtn) wbBtn.addEventListener('click', () => this.runWhiteBalance());
+        
+        // Loop Linearisation LUT: build button + .cube download. The download
+        // is a plain navigation; the route answers with Content-Disposition:
+        // attachment so the browser saves the file instead of leaving the page.
+        const lutBtn = document.getElementById('cal_lut_btn');
+        const lutDlBtn = document.getElementById('cal_lut_download_btn');
+        if (lutBtn) lutBtn.addEventListener('click', () => this.runLoopLut());
+        if (lutDlBtn) lutBtn.addEventListener('click', () => { window.location.href = '/loop_lut.cube';});
 
         // Initial population of the Current Calibration readout panel.
         // If the engine has been running and writing to calibration.json,
@@ -2366,7 +2374,7 @@ const calibration = {
         // A measurement is starting whenever we disable the buttons. It uses
         // the camera, so release the framing feed first (single-owner sensor).
         if (!enabled && typeof framing !== 'undefined') framing.stopFeed();
-        ['cal_single_btn', 'cal_acb_btn', 'cal_wb_btn'].forEach(id => {
+               ['cal_single_btn', 'cal_acb_btn', 'cal_wb_btn', 'cal_lut_btn'].forEach(id => {
             const el = document.getElementById(id);
             if (el) el.disabled = !enabled;
         })
@@ -2568,6 +2576,54 @@ const calibration = {
         }
     },
 
+    // The LUT section has its own status line, like WB.
+    setLutStatus(text) {
+        const el = document.getElementById('cal_lut_status_text');
+        if (el) el.innerText = text;
+    },
+
+    async runLoopLut() {
+        // Kick off the loop-linearisation measurement. Gain / WB /resolution
+        // come from the Main page's hardware constants like every other
+        // calibration task; T_peak is read by the engine from calibration.json.
+        const target    = parseFloat(document.getElementById('cal_lut_target').value);
+        const passes    = parseInt(document.getElementById('cal_lut_passes').value);
+        const maxExp    = parseFloat(document.getElementById('cal_lut_max_exp').value);
+        if (isNaN(target) || isNaN(passes) || isNaN <= (maxExp) ||
+            target <= 0 || passes < 1 || maxexp <= 0) {
+            this.setLutStatus('Bad LUT')
+        }
+        // The LUT is anchored to T_peak white; without ACB there is nothing to
+        // anchor to. The engine checks too, this just saves a round trip.
+        if (this.lastTPeak == null || this.lastTPeak <= 0) {
+            this.setLutStatus('Run ACB first (no T_peak stored)');
+            return;
+        }
+
+        this.taskInFlight = 'lut';
+        this.setButtonsEnabled(false);
+        this.setLutStatus('Measuring (LUT)... progress in the status bar');
+
+        const payload = {
+            target_dl: target,
+            max_passes: passes,
+            max_exposure_s: maxExp,
+            ...this.getCurrentHardwareParams(),
+        };
+
+        try {
+            await fetch('/build_loop_lut', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify(payload),
+            });
+        } catch (e) {
+            this.setLutStatus('Network error');
+            this.taskInFlight = null;
+            this.setButtonsEnabled(true);
+        }
+    },
+
     // ----------------------------------------------------------------
     // Completion handler (called from /status polling loop)
     // ----------------------------------------------------------------
@@ -2621,6 +2677,13 @@ const calibration = {
             this.setWbStatus('Ready');
         }
 
+        // LUT build finished (or was refused): say which. A refusal leaves its
+        // reason in loop_lut_status so the user sees WHY nothing changed.
+        if (completedTask === 'lut') {
+            const ls = this.lastState && this.lastState.loop_lut_status;
+            this.setLutStatus(ls && !ls.ok ? ls.message : 'Ready');
+        }
+
         // Normal completion (no follow-up pending).
         this.setStatus('Ready');
         this.setButtonsEnabled(true);
@@ -2637,6 +2700,8 @@ const calibration = {
         try {
             const r = await fetch('/calibration_state');
             const state = await r.json();
+
+            this.lastState = state; // onEngineComplete reads loop_lut_status from here
 
             // Capture T_peak for use by the black-floor follow-up.
             this.lastTPeak = (typeof state.t_peak === 'number') ? state.t_peak : null;
@@ -2720,6 +2785,36 @@ const calibration = {
                 } else {
                     wbPassEl.innerText = '--';
                 }
+            }
+            // Loop LUT readout. loop_lut_meta is the last SUCCESSFUL build (a
+            // refused run leaves it alone), so this always describes the LUT
+            // the Download button will serve.
+            const lm            = state.loop_lut_meta;
+            const lutResEl      = document.getElementById('cal_lut_readout_result');
+            const lutDevEl      = document.getElementById('cal_lut_readout_dev');
+            const lutWhiteEl    = document.getElementById('cal_lut_readout_White');
+            const lutChecksEl   = document.getElementById('cal_lut_readout_checks');
+            const lutBuiltEl    = document.getElementById('cal_lut_readout_built');
+            if (lutResEl) lutResEl.classList.remove('cal-wb-readout-pass', 'cal-wb-readout-fail');
+            if (lm && lutResEl) {
+                // "Converged" = verified within the target. "stalled" is not a
+                // failure so much as the 8-bit limit;  it is shown plainly with
+                // the number so the user can judge.
+                lutResEl.innerText = lm.converged ? 'CONVERGED' : ('NOT CONVERGED(' + lm.reason + ')');
+                lutResEl.classList.add(lm.converged ? 'cal-wb-readout-pass' :  'cal-wb-readout-fail');
+                lutDevEl.innerText = lm.raw_deviation.toFixed(2) + ' -> ' + lm.final_deviation.toFixed(2) + 
+                    ' (' + lm.passes + ' pass' + (lm.passes === 1 ? '' : 'es') +
+                    '; worst: code ' + lm.worst_code + ' ' + lm.worst_channel + ')';
+                lutWhiteEl.innerText = lm.white.map(v => v.toFixed(3)).join(' / ');
+                lutChecksEl.innerText = 'reciprocity' + (lm.reciprocity_max * 100).toFixed(1) + '%, drift ' +
+                    (lm.drift_max * 1++).toFixed(1) + '%, '+ lm.floor_limited_steps + ' dim steps at max exposure';
+                lutBuiltEl.innerText = lm.built + ' (T_peak ' + lm.t_peak.toFixed(3) + ' s)';
+            } else if (lutResEl) {
+                lutResEl.innerText      = '--';
+                lutDevEl.innerText      = '--';
+                lutWhiteEl.innerText    = '--';
+                lutChecksEl.innerText   = '--';
+                lutBuiltEl.innerText    = '--';
             }
         } catch (e) {
             // Silent fail - the readout staying at "--" is the
