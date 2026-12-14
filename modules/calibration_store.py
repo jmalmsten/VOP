@@ -174,3 +174,40 @@ def get(static_dir, key, default=None):
         The value at `key` if present, else `default`.
     """
     return load(static_dir).get(key, default)
+
+# The loop-linearisation LUTs are three 1024-point curves per LUT, several
+# thousand numbers in all. They live in their own file so calibration.json
+# stays small and human-readable(the frontend fetches it on every
+# calibration completion); the samll summary goes in calibration.json
+# under loop_lut_meta.
+LOOP_LUT_FILENAME = "loop_luts.json"
+
+
+def save_loop_luts(static_dir, data):
+    """
+    Persist the LUT arrays (plain lists, JSON-serialisable) to
+    static/loop_luts.json, replacing whatever was there.
+
+    Written to a temp file and swapped in with os.replace so a power cut
+    halfway through leaves the previous LUT intact rather than half-written
+    file - the LUT is the product of several minutes of measurement.
+    """
+    path = os.path.join(static_dir, LOOP_LUT_FILENAME)
+    tmp  = path + ".tmp"
+    with open(tmp, 'w') as f:
+        json.dump(data, f)
+    os.replace(tmp, path)
+
+def load_loop_luts(static_dir):
+    """
+    Load the stored LUT arrays. Returns {} when none have been built or the
+    file is unreadable, same "missing means not calibrated yet" convention as
+    load().
+    """
+    path = os.path.join(static_dir, LOOP_LUT_FILENAME)
+    try:
+        with open(path, 'r') as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, json.JSONDecodeError):
+        return{}
