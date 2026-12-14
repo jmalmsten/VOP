@@ -202,19 +202,17 @@ def build_luts(codes, readings, size=1024, target_gamma=TARGET_GAMMA):
             'black': black, 'white': white}
 
 
-def write_cube_1d(path, lut, title="VOP loop linearisation"):
+def cube_1d_text(lut, title="VOP loop linearisation"):
     """
-    Write a (3, size) LUT as an Adobe/Resolve .cube 1D LUT.
+    A (3, size) LUT as the text of an Adobe/Resolve .cube1D LUT.
 
     The .cube 1D format is plain text: a small header, then one line of
     "R G B" per entry, input running from DOMAIN_MIN to DOMAIN_MAX.
+
+    Returned as a string (rather than written straight to a file) so the web
+    route can hand it to the browser as a download without a temp file.
     """
-    lut = np.asarray(lut, dtype=np.float64)
-    size = lut.shape[1]
-    with open(path, "w") as f:
-        f.write(f'TITLE "{title}"\n')
-        f.write(f"LUT_1D_SIZE {size}\n")
-        f.write("DOMAIN_MIN 0.0 0.0 0.0\n")
-        f.write("DOMAIN_MAX 1.0 1.0 1.0\n")
-        for i in range(size):
-            f.write(f"{lut[0, i]:.6f} {lut[1, i]:.6f} {lut[2, i]:.6f}\n")
+    lut     = np.asarray(lut, dtype=np.float64)
+    size    = lut.shape[1]
+    lines   = [f'TITLE "{title}"',
+               ]
