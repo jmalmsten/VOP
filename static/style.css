@@ -2335,3 +2335,10 @@ body.brk-mode .brk-probe-controls {
         margin-top:     10px;
     }
 }
+
+/* Loop linearisation LUT param row - three small fields side by side. */
+.cal-lut-params {
+    display:                grid;
+    grid-template-columns:  repeat(3, 1fr);
+    gap:                    0.5rem;
+}
