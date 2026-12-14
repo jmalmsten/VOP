@@ -215,4 +215,15 @@ def cube_1d_text(lut, title="VOP loop linearisation"):
     lut     = np.asarray(lut, dtype=np.float64)
     size    = lut.shape[1]
     lines   = [f'TITLE "{title}"',
-               ]
+               f"LUT_1D_SIZE {size}",
+               "DOMAIN_MIN 0.0 0.0 0.0",
+               "DOMAIN_MAX 1.0 1.0 1.0"]
+    for i in range(size):
+        lines.append(f"{lut[0,i]:.6f} {lut[1, i]:.6f} {lut[2, i]}")
+    return "\n".join(lines) + "\n"
+
+
+def write_cube_1d(path, lut, title="VOP loop linearisation"):
+    """Write a (3, size) LUT to a .cube file. See cube_1d_text."""
+    with open(path, "w") as f:
+        f.write(cube_1d_text(lut, title))
