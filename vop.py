@@ -55,6 +55,9 @@ sys.path.append(os.path.join(os.path.dirname(__file__), "modules"))
 # values. Used by the /calibration_state GET route to expose the
 # current state to the frontend.
 import calibration_store as cstore
+
+import lut_builder as lutb # .cube text for the loop-LUT download route.
+
 import interpolator  # for resolving per-gate JK playheads in /status and /cam_probe
 
 # Live MJPEG framing/focus feed for the Calibration page.
@@ -2039,6 +2042,19 @@ def measure_peak_black():
     dispatch_engine('measure_peak_black', request.json)
     return jsonify({"status": "started"})
 
+@app.route('/build_loop_lut', methods=['POST']
+def build_loop_lut():
+    # Calibration page: "BUILD LUT".
+    # 
+    # Measures the screen -> camera loop with a grey step wedge and builds
+    # the linearisation LUTs (modules/lut_calibrator.py). Long-running - 
+    # minutes, not seconds - so fire-and-forget like ACB: the frontend sees
+    # /status go "rendering" (with a progress message in the heartbeat) and
+    # back to "idle", then reads the outcome from /calibration_state.
+    dispatch_engine('build_loop_lut', request.json)
+    return jsonify({"status": "started"})
+
+    
 
 @app.route('/calibration_state', methods=['GET'])
 def calibration_state():
