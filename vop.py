@@ -65,6 +65,9 @@ import camera_feed
 # shared STILL_IMAGE_EXTS list (also used by graphics_utils.py)
 import media_formats 
 
+# EDID mode list + the saved projection-resolution choice (modules/display_modes.py)
+import display_modes as dmodes
+
 # Suppress default Flask HTTP request logging to keep the terminal output clean for audit logs
 log = logging.getLogger('werkzeug')
 log.setLevel(logging.ERROR)
@@ -656,11 +659,11 @@ def resolve_gate_playheads(params, cam_frame):
 # ---------------------------------------------------------
 # DISPLAY RESOLUTION ACCESSOR
 # ---------------------------------------------------------
-# The engine detects the panel resolution at boot (via EDID through
-# pygame.display.get_desktop_sizes()) and writes it to this file.
-# We read once and cache - the value can't change at runtime since
-# the panel is hot-plug-but-not-really on the Pi 4 HDMI port; you
-# need a reboot to renegotiate anyway.
+# The engine opens the projection monitor at boot (native, or the mode the
+# user picked in the GUI) and writes the size it really got to this file.
+# We read once and cache. The cache only goes stale when the engine is 
+# restarted with a different mode, and the only code that does that is the
+# /display_mode route below, which clears the cache itself.
 #
 # Module-level cache rather than a class because vop.py is already
 # heavily module-scoped (Flask routes, globals, etc.) and a single
@@ -692,6 +695,21 @@ def get_display_size():
         # call in case the engine has just come up. The transient 
         # window is small but worth handling cleanly.
         return (1920, 1080)
+
+def get_panel_size():
+    """
+    The shape of the visible SCREEN as (w, h). Identical to get_display_size()
+    unless Screen Stretch Correction is on, in which case the width is
+    adjusted so w/h is the screen aspect. Use this wherever the code means
+    "what shape does the camera see" (Fit/Fill FOV, Cam Mag ingest, Target
+    AR, preview placeholders); keep get_display_size() for the real pixel
+    size of the mode.
+    """
+    w, h = get_display_size()
+    modes = dmodes.list_connected_modes()
+    nat = dmodes.native_mode(modes)
+    return dmodes.screen_size(w, h, (nat['w'], nat['h']) if nat else None)
+
 
 def calculate_static_fit_scale(fov, ref_z, img_aspect, mode="fit",
                                screen_width=1920, screen_height=1080,
@@ -1266,7 +1284,7 @@ def upload_cam_mag():
     # 2. Monitor resolution from EDID. get_display_size() handles
     #    its own fallback (1920x1080) if /tmp/vop_display.json
     #    isn't there yet, so we don't double-handle.
-    mon_w, mon_h = get_display_size()
+    mon_w, mon_h = get_panel_size()
     
     # 3. Input video dimensions for the PAR recommendation. This
     #    can return None if the file is exotic - in that case we
@@ -1429,7 +1447,7 @@ def calculate_fit():
         # what the engine is actually rendering into. Without this, Fit/Fill
         # FOV would compute against a fictional 1920x1080 frustum and the
         # button would set the user a few degrees off on a 3:2 or UHD panel.
-        screen_w, screen_h = get_display_size()
+        screen_w, screen_h = get_panel_size()
         req_scale = calculate_static_fit_scale(fov, ref_z, aspect, mode=mode,
                                                screen_width=screen_w,
                                                screen_height=screen_h,
@@ -1552,13 +1570,129 @@ def display_info():
     # the engine's EDID-published resolution (cached after first call); cam_w/
     # cam_h come from the feed module so the viewBox always tracks the actual
     # stream resolution even if we retune it later.
-    w, h = get_display_size()
+    #
+    # monitor_w/h are the SCREEN shape (get_panel_size): with Screen Stretch
+    # Correction on, that is what the camera sees, and every aspect
+    # calculation in main.js reads these two fields. mode_w/h are the real
+    # pixel size of the active mode
+    w, h = get_panel_size()
+    mw, mh = get_display_size()
     return jsonify({
         "monitor_w": w,
         "monitor_h": h,
+        "mode_w": mw,
+        "mode_h": mh,
         "cam_w": camera_feed.FEED_WIDTH,
         "cam_h": camera_feed.FEED_HEIGHT,
     })
+
+@app.route('/display_modes', methods=['GET'])
+def get_display_modes():
+    # Feeds the "Projection Res" dropdown in the GUI: every mode the connected
+    # panel offers (read fresh from sysfs, so a swapped monitor shows up without
+    # a restart) plus which one should be shown as selected.
+    modes = dmodes.list_connected_modes()
+    w, h = get_display_size()
+
+    # "Selected" must reflect what the engine is REALLY running, not just what
+    # was last saved: if the saved mode was refused and the engine fell back to 
+    # native, the dropdown must say so. The saved name is only trusted when
+    # its size matches the live size (that is also how we keep "1920x1080i"
+    # selected instead of snapping to the progressive "1920x1080").
+    saved = dmodes.load_saved_name()
+    if saved and dmodes.size_of(saved) == (w, h):
+        selected = saved
+    else:
+        selected = f"{w}x{h}"
+
+    nat = dmodes.native_mode(modes)
+    return jsonify({
+        "modes": modes,
+        "selected": selected,
+        "active_w": w,
+        "active_h": h,
+        # Native size, so the GUI can show what "Auto (EDID native)" means
+        "native_w": nat['w'] if nat else w,
+        "native_h": nat['h'] if nat else h,
+        # Screen Stretch Correction settings for the checkbox / dropdown / boxes
+        "ssc": dmodes.load_ssc(),
+    })
+
+@app.route('/display_ssc', methods=["POST"])
+def set_display_ssc():
+    # Screen Stretch Correction settings. Unlike /display_mode this needs no
+    # engine restart: the engine re-reads the (mtime-cached) config each task
+    # and each idle frame, so the change shows on the next render.
+    d = request.json or {}
+    try:
+        dmodes.save_ssc(bool(d.get('enabled', False)),
+                        str(d.get('source', 'auto')),
+                        d.get('x', 4), d.get('y', 3 ))
+    except (TypeError, ValueError) as e:
+        return jsonify({"status": "error", "message": str(e)}), 400
+    print(f"\n[VOP SERVER] ACTION: SET SSC -> {dmodes.load_ssc()}")
+    pw, ph = get_panel_size()
+    return jsonify({"status": "ok", "ssc": dmodes.load_ssc(), "panel_w": pw, "panel_h": ph})
+
+@app.route('/display_mode', methods=["POST"])
+def set_display_mode():
+    # Switch the projection monitor resolution. The engine holds the KMSDRM
+    # lock and sizes its FBO/matrixes once at boot, so the reliable way to
+    # change mode is the same as /panic: stop the engine and start a fresh one.
+    # The new process reads the saved choice and opens that mode.
+    global engine_process, _display_size_cache
+    name = str((request.json or {}).get('mode', '')).strip().lower()
+
+    # Only accept a mode this panel really offers. This also stops a typo'd or
+    # hand-crafted request from writing junk into display_mode.json.
+    if not any(m['name'] == name for m in dmodes.list_connected_modes()):
+        return jsonify({"status": "error",
+                        "message": f"'{name}' is not in this panel's mode list"}), 400
+    
+    # Never pull the screen out from under a running exposure. COMMAND_FILE
+    # exists exactly while the engine is working on a job.
+    if os.path.exists(COMMAND_FILE):
+        return jsonify({"status": "busy",
+                        "message": "The engine is busy with a job. Wait for it to finish or hit PANIC first."}), 409
+    
+    print(f"\n[VOP SERVER] ACTION: SET DISPLAY MODE -> {name}")
+    dmodes.save_name(name)
+
+    # Drop our cached size AND the engine's published file. With the file gone,
+    # its reappearance is an unambiguous signal that the NEW engine is up.
+    _display_size_cache = None
+    try:
+        os.remove(DISPLAY_INFO_FILE)
+    except FileNotFoundError:
+        pass
+
+    # Same stop sequence as /panic: polite terminate (the engine's SIGTERM
+    # handler releases the DRM lock), hard kill if it won't go in 2s.
+    if engine_process and engine_process.poll() is None:
+        engine_process.terminate()
+        try:
+            engine_process.wait(timeout=2.0)
+        except subprocess.TimeoutExpired:
+            engine_process.kill()
+    ensure_engine_running()
+
+    # Wait for the new engine to publish the size it actually got (up to
+    # 20 s: pygame init + mode set + the 1 s KMSDRM retry all come before it).
+    # We parse the file ourselves instead of calling get_display_size() because
+    # that returns a 1920x1080 fallback on failure, which would look like a
+    # real answer here.
+    for _ in range(80):
+        time.sleep(0.25)
+        try:
+            with open(DISPLAY_INFO_FILE, 'r') as f:
+                info = json.load(f)
+            w, h = int(info['width']), int(info['height'])
+        except (OSError, ValueError, KeyError):
+            continue        # not there yet, or caught mid-write: keep waiting
+        _display_size_cache = (w, h)
+        return jsonify({"status": "ok", "width": w, "height": h})
+    return jsonify({"status": "timeout",
+                    "message": "The engine did not report back after the mode change. Check the service log."}), 504
 
 @app.route('/cam_probe', methods=['POST'])
 def cam_probe():
@@ -1678,7 +1812,7 @@ def cam_probe():
             # uses object-fit:contain so source dimensions don't really 
             # affect display size, but matching keeps things tidy and 
             # makes the placeholder layout look right at any panel size.
-            ph_w, ph_h = get_display_size()
+            ph_w, ph_h = get_panel_size()
 
             # Background: very dark gray (BGR), close to --bg-panel from
             # style.css. Pure black would be visually indistinguishable
@@ -1990,7 +2124,7 @@ def write_branding_preview():
     # dimensions as a real preview. probe_img uses object-fit:contain so exact
     # size isn't critical, but matching avoids the panel visibly resizing when
     # switching between this and a live probe.
-    disp_w, disp_h = get_display_size()
+    disp_w, disp_h = get_panel_size()
     out_jpg = os.path.join(BASE_DIR, "static", "probe_live.jpg")
 
     # Pure-black canvas (BGR, cv2's channel order). Shape is (H, W, 3). This is

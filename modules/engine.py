@@ -51,6 +51,7 @@ import camera_hardware as hw
 import color_utils as cutil
 import graphics_utils as gfx
 import exposure_clock as xclock # Slot scheduler for the exposure image
+import display_modes as dmodes # EDID mode list + the user's saved projection resolution
 
 import notifier  # best-effort phone push via self-hosted ntfy (modules/notifier.py)
 # Calibration store for hardware-calibration values (T_peak, black
@@ -249,39 +250,119 @@ def run_persistent_engine():
         log_audit(f"EDID query failed ({e}) - falling back to 1920x1080")
     
     # ---------------------------------------------------------
-    # PUBLISH RESOLUTION FOR vop.py
+    # EDID MODE LIST + THE USER'S CHOSEN RESOLUTION
     # ---------------------------------------------------------
-    # Engine is the only process that can detect the panel resolution 
-    # (it holds the KMSDRM lock). vop.py needs to know it for:
-    #   - calculate_static_fit_scale() / Fit FOV / Fill FOV math
-    #   - the NO LATENT placeholder dimensions
-    # 
-    # We write a small JSON file at boot. vop.py reads it lazily 
-    # (cached after first read - the value never changes mid-session,
-    # since changing the panel requires a full reboot anyway).
+    # get_desktop_sizes() above only reports the ONE mode the panel is in
+    # right now. To offer every resolution the panel can do, we ask the
+    # kernel for the connector's whole mode list instead (see
+    # modules/display_modes.py). That list is the panel's EDID as probed by
+    # the KMS driver, already filtered to modes the Pi can actually drive.
     #
-    # Same on-disk-IPC pattern the COMMAND_FILE already uses - keeps 
-    # the daemon architecture single-paradigm.
-    DISPLAY_INFO_FILE = "/tmp/vop_display.json"
-    try:
-        with open(DISPLAY_INFO_FILE, 'w') as f:
-            json.dump({'width': WIDTH, 'height': HEIGHT}, f)
-    except OSError as e:
-        # Non-fatal: vop.py will fall back to 1920x1080 if it can't 
-        # read this file. Worst case is slightly-off Fit/Fill math 
-        # on non-1080p panels, which the user can correct manually.
-        log_audit(f"Could not publish display info: {e}")
+    # Which mode we open:
+    #  - the resolution picked in the GUI (saved in display_mode.json), if
+    #    this panel still offers it.
+    #  - otherwise the panel's native mode
+    # If the list comes back empty (sysfs unreadable, no panel at boot) we
+    # keep whatever the old discovery above decided, so nothing regresses.
+    #
+    # native_mode is kept for the set_mode() fallback further down.
+    edid_modes = dmodes.list_connected_modes()
+    native_mode = dmodes.native_mode(edid_modes)     # None if the list is empty
+    
+    # (w, h) of the panel's native mode: the reference shape SSC's "auto
+    # (EDID native)" source use for the screen. None if the list is empty
+    native_wh = (native_mode['w'], native_mode['h']) if native_mode else None
+
+    if edid_modes:
+        log_audit(f"EDID mode list ({len(edid_modes)}): " + ", ".join(m['name'] for m in edid_modes))
+        WIDTH, HEIGHT, why = dmodes.choose_boot_mode(edid_modes)
+        log_audit(f"Projection mode: {WIDTH}x{HEIGHT} ({why})")
+    else:
+        log_audit("EDID mode list unavailable - keeping the desktop-size result above")
 
     # ---------------------------------------------------------
     # PERSISTENT HARDWARE INITIALIZATION
     # We grab the KMSDRM lock here once. We never let it go.
     # ---------------------------------------------------------
+    # Flags shared by every set_mode() call below. Defined once so the
+    # retry and the native fallback can't drift apart.
+    DISPLAY_FLAGS = pygame.OPENGL | pygame.DOUBLEBUF | pygame.FULLSCREEN
     try:
-        screen = pygame.display.set_mode((WIDTH, HEIGHT), pygame.OPENGL | pygame.DOUBLEBUF | pygame.FULLSCREEN, vsync=1)
+        screen = pygame.display.set_mode((WIDTH, HEIGHT), DISPLAY_FLAGS, vsync=1)
     except pygame.error:
         log_audit("Hardware busy, retrying KMSDRM lock in 1s...")
         time.sleep(1.0)
-        screen = pygame.display.set_mode((WIDTH, HEIGHT), pygame.OPENGL | pygame.DOUBLEBUF | pygame.FULLSCREEN, vsync=1)
+        try:
+            screen = pygame.display.set_mode((WIDTH, HEIGHT), DISPLAY_FLAGS, vsync=1)
+        except pygame.error as e:
+            # Failed twice. If we were attempting a non-native mode, the
+            # panel or SDL may simply refuse it. Fall back to native rather
+            # than leaving the daemon dead and the screen black, and forget
+            # the saved choice so the next boot doesn't hit the same wall.
+            if native_mode and (WIDTH, HEIGHT) != (native_mode['w'], native_mode['h']):
+                log_audit(f"set_mode {WIDTH}x{HEIGHT} failed ({e}) - falling back to native {native_mode['name']}")
+                dmodes.clear_saved()
+                WIDTH, HEIGHT = native_mode['w'], native_mode['h']
+                screen = pygame.display.set_mode((WIDTH, HEIGHT), DISPLAY_FLAGS, vsync=1)
+            else:
+                raise
+    
+    # Read back the size SDL REALLY gave us. When the exact size isn't an
+    # available SDL quietly picks the closest one, and everything below
+    # (the BiPack FBOs, the frustum aspect math, the idle logo) is sized from
+    # WIDTH/HEIGHT. If those disagree with the actual screen the whole image
+    # comes out stretched, so we trust the read-back over our request. The
+    # log line is also the record of what each mode really did on the panel.
+    try:
+        got_w, got_h = pygame.display.get_window_size()
+        if (got_w, got_h) != (WIDTH, HEIGHT):
+            log_audit(f"WARNING: asked for {WIDTH}x{HEIGHT} but SDL gave {got_w}x{got_h} - using {got_w}x{got_h}")
+            WIDTH, HEIGHT = got_w, got_h
+        else:
+            log_audit(f"Display opened at {WIDTH}x{HEIGHT}")
+    except (AttributeError, pygame.error):
+        pass    # old pygame/SDL: keep the requested size
+
+    # ---------------------------------------------------------
+    # PUBLISH RESOLUTION FOR vop.py
+    # Engine is the only process that can detect the panel resolution
+    # (it holds the KMSDRM lock). vop.py needs to know it for: 
+    #  - calculate_static_fit_scale() / Fit FOV / Fill FOV math
+    #  - the NO LATENT placeholder dimensions
+    # 
+    # We write a small JSON file at boot. vop.py reads it lazily and caches
+    # it. The cache is dropped by the /display_mode route, which restarts
+    # this engine when the user picks a new resolution in the GUI, so a 
+    # fresh boot is always the moment this file changes.
+    # 
+    # Published AFTER set_mode() and the read-back above, so it holds the size
+    # the screen is really running at, not just the size we asked for. 
+    # 
+    # Same on-disk-IPC pattern the COMMAND_FILE already uses - keeps
+    # the daemon architecture single-paradigm.
+    DISPLAY_INFO_FILE = "/tmp/vop_display.json"
+
+    # SCREEN STRETCH CORRECTION (SSC)
+    # Returns (w, h) with the shape of the visible SCREEN. With SSC off this is
+    # just (WIDTH, HEIGHT), so the callers below use it unconditionally. With
+    # SSC on, the frustum / idle layout / probe preview are built for the screen
+    # shape, which counters the panel's stretch-to-fill: rendering with the
+    # screen aspect squeezes x by mode_aspect/screen_aspect in clip space, and
+    # the panel's own scaling then stretches it back to true proportions.
+    # Looked up on every call (cheap: mtime-cached) so toggling SSC in the GUI
+    # applies on the net frame /task without restarting the engine.
+    def screen_wh():
+        return dmodes.screen_size(WIDTH, HEIGHT, native_wh)
+     
+    try:
+        with open(DISPLAY_INFO_FILE, 'w') as f:
+            json.dump({'width': WIDTH, 'height': HEIGHT}, f)
+    except OSError as e:
+        # Non-fatal: vop.py will fall back to 1920x1080 if it can't
+        # read this file. Worst case is slightly-off Fit/Fill math
+        # on non-1080p panels which the user can correct manually.
+        log_audit(f"Could not publish display info: {e}")
+
     
     ctx, prog, vao = gfx.init_render_pipeline()
 
@@ -488,6 +569,11 @@ def run_persistent_engine():
             # hardcoded Z*Y*X behavior exactly, so jobs saved before this
             # feature existed render identically.
             rot_order = job_data.get('rot_order', 'XYZ')
+
+            # Screen shape for this task (see screen_wh above). Read once per
+            # task so every frame of the exposure uses the same geometry even
+            # if somebody flips SSC mid-run.
+            screen_w, screen_h = screen_wh()
 
             # Announce rendering state to the UI via the heartbeat file
             with open("/tmp/vop_heartbeat", "w") as hbf:
@@ -720,7 +806,7 @@ def run_persistent_engine():
                     fbo.clear(0.0, 0.0, 0.0, 1.0)
                     mvp = vmath.get_frustum_fit_matrix(
                         float(job_data.get('fov', 45)), asp, world_scale,
-                        mst_p, mst_r, lcl_p, lcl_r, WIDTH, HEIGHT,
+                        mst_p, mst_r, lcl_p, lcl_r, screen_w, screen_h,
                         par_x=render_par_x, par_y=render_par_y,
                         rot_order=rot_order)
                     prog['mvp'].write(mvp)
@@ -750,7 +836,7 @@ def run_persistent_engine():
                     mvp_mag = np.eye(4, dtype='f4').tobytes()
                 else:
                     mvp_mag = vmath.get_frustum_fit_matrix(float(job_data.get('fov', 45)), asp_mag, mag_scale,
-                                                        st['p'], st['r'], st['lp'], st['lr'], WIDTH, HEIGHT,
+                                                        st['p'], st['r'], st['lp'], st['lr'], screen_w, screen_h,
                                                         par_x=render_par_x, par_y=render_par_y,
                                                         rot_order=rot_order)
                 
@@ -1990,6 +2076,14 @@ def run_persistent_engine():
                     img_data = np.frombuffer(raw_bytes, dtype=np.uint8).reshape((HEIGHT, WIDTH, 4))
                     img_data = cv2.flip(img_data, 0)
                     img_data = cv2.cvtColor(img_data, cv2.COLOR_RGBA2BGR)
+
+                    # SSC the framebuffer holds the mode-shaped, pre-squeezed
+                    # image. The panel will stretch it to the screen shape, so
+                    # do the same here; the preview then shows what the camera
+                    # sees. A no-op when SSC is off (screen == mode)
+                    if (screen_w, screen_h) != (WIDTH, HEIGHT):
+                        img_data = cv2.resize(img_data, (screen_w, screen_h),
+                                              interpolation=cv2.INTER_AREA)
 
                     # JPG-level unsqueeze. Forwards the same PAR and
                     # toggle values that were used to render. With
@@ -3254,7 +3348,10 @@ def run_persistent_engine():
                 ctx.disable(moderngl.BLEND)
                 # Panel aspect -> circular centre target on 3:2 / 16:9 panels.
                 # float() guards against any chance of integer division.
-                cal_prog['u_aspect'].value = WIDTH / float(HEIGHT)
+                # SSC: use the screen shape so the circle is round on the screen.
+                _sw, _sh = screen_wh()
+                cal_prog['u_aspect'].value = _sw / float(_sh)
+
                 cal_vao.render(moderngl.TRIANGLE_STRIP)
                 pygame.display.flip()
                 time.sleep(1 / 60)   # same 60fps throttle as the logo path
@@ -3322,7 +3419,8 @@ def run_persistent_engine():
             # NDC stretch that happens on non-square screens. Reading from 
             # WIDTH/HEIGHT (set during EDID discovery) keeps the logo 
             # correctly-proportioned on any panel - 16:9, 3:2, UHD, etc.
-            mvp[0, 0] = 0.4 * asp_logo / (WIDTH / HEIGHT)
+            _sw, _sh = screen_wh()  # SSC-aware screen shape
+            mvp[0, 0] = 0.4 * asp_logo / (_sw / _sh)
             mvp[1, 1] = 0.4
             mvp[3, 0] = idle_x
             mvp[3, 1] = idle_y
@@ -3376,7 +3474,8 @@ def run_persistent_engine():
                 # Height = width * screen_aspect / text_aspect. This is the old
                 # width formula solved for height instead, so glyphs stay
                 # undistorted on any panel (16:9, 3:2, UHD...).
-                ip_mvp[1, 1] = ip_half_w * (WIDTH / HEIGHT) / asp_ip
+                _sw, _sh = screen_wh()      # SSC-aware screen shape
+                ip_mvp[1, 1] = ip_half_w * (_sw / _sh) / asp_ip
 
                 # ---- POSITION: fully below the logo, never overlapping ----
                 # X tracks the logo so the address bounces along with it.

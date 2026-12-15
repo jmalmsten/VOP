@@ -346,6 +346,12 @@ async function triggerSync() {
 function collectParams() {
     const p = { last_sync: local_sync_ts };
     document.querySelectorAll('input, select').forEach(el => {
+        // Guard: fields marked data-no-job are machine settings, not job
+        // data (the Projection Res dropdown). Saving them into
+        // current_job.json would make a job file carry one screen's
+        // resolution to another, and the server owns that value anyway.
+        if (el.hasAttribute('data-no-job')) return;
+
         // Guard: Do not collect data from file inputs
         if (el.id && el.type !== 'file') {
             let val = el.type === 'checkbox' ? el.checked : el.value;
@@ -373,6 +379,178 @@ function collectParams() {
     p.adm_enabled = document.body.classList.contains('adm-mode');
 
     return p;
+}
+
+/* ============================================================
+   PROJECTION RESOLUTION DROPDOWN
+   ------------------------------------------------------------
+   The list comes from /display_modes, which reads the panel's mode
+   list (its EDID as probed by the kernel) and says which entry is
+   live. Picking one POSTs to /display_mode, which saves the choice
+   and restarts the engine so it opens the screen at that size.
+
+   Everything downstream that does aspect math (Target AR, Fit/Fill
+   FOV, the framing overlay, Cam Mag ingest) asks the server for the
+   monitor size on demand, so they follow the new size by
+   themselves once the engine is back up.
+   ============================================================ */
+
+/* Fill the dropdown from the server and select the mode that is
+   actually running. Also the "re-sync with reality" step after every
+   change: if the engine refused or substituted a mode, the dropdown
+   ends up showing what the screen is really doing. */
+async function loadDisplayModes() {
+    const sel = document.getElementById('display_mode');
+    if (!sel) return;
+
+    let info;
+    try {
+        const r = await fetch('/display_modes');
+        info = await r.json();
+    } catch (e) {
+        console.error('Projection Res: could not read /display_modes', e);
+        return;                     // leave the dropdown as it was
+    }
+
+    sel.innerHTML = '';
+    if (!info.modes || info.modes.length === 0) {
+        // Nothing connected, or sysfs unreadable. Say so instead of
+        // showing an empty box that looks broken.
+        const none = document.createElement('option');
+        none.value='';
+        none.textContent = 'No modes found';
+        sel.appendChild(none);
+        sel.disabled = true;
+        return;
+    }
+
+    for (const m of info.modes) {
+        const opt = document.createElement('option');
+        opt.value = m.name;                 // e.g. "1920x1080" or "1920x1080i"
+        // Naive on purpose: every mode is listed. The labels make it
+        // easy to see which entries to cull later.
+        opt.textContent = m.name + (m.native ? ' - native' : '') + (m.interlaced ? ' - interlaced' : '');
+        sel.appendChild(opt);
+    }
+
+    // Fill the SSC controls from the same payload so one fetch keeps the
+    // whole "Projection" block in sync with the server.
+    syncSSCControls(info.ssc);
+    
+    sel.value = info.selected;
+    // Remembered so a failed change can snap back, and so the change
+    // handler can ignore a "change" to the value that is already live.
+    sel.dataset.current = sel.value;
+    sel.disabled = false;
+}
+
+/* SCREEN STRETCH CORRECTION (SSC) ---------------------------------
+   Reveal the dropdown / custom boxes through body classes (the same
+   mechanism as brk-mode /dre-mode), so the CSS owns what is visible. */
+function applySSCVisibility() {
+    const on = document.getElementById('ssc_enabled')?.checked;
+    const custom = document.getElementById('ssc_source')?.value === 'custom';
+    document.body.classList.toggle('ssc-on', !!on);
+    document.body.classList.toggle('ssc-custom', !!(on && custom))
+}
+
+/* Pushes server state into the controls. Called from loadDisplayModes(),
+   so the controls always show what the server actually has stored. */
+function syncSSCControls(ssc) {
+    if (!ssc) return;
+    document.getElementById('ssc_enabled').checked = !!ssc.enabled;
+    document.getElementById('ssc_source').value = ssc.source;
+    document.getElementById('ssc_x').value = ssc.x;
+    document.getElementById('ssc_y').value = ssc.y;
+    applySSCVisibility();
+}
+
+/* Shared handler for all four SSC controls. No engine restart is needed:
+   the engine re-reads the setting on its next task / idle frame. */
+async function changeSSC() {
+    applySSCVisibility();
+    const x = parseFloat(document.getElementById('ssc_x').value);
+    const y = parseFloat(document.getElementById('ssc_y').value);
+    // A half-typed custom ratio must not be sent (the server would reject
+    // it): wait until both boxes hold positive numbers.
+    if (!(x > 0) || !(y > 0)) return;
+    try {
+        const r = await fetch('/display_ssc', {
+            method: 'POST',
+            headers: {'content-type': 'application/json'},
+            body: JSON.stringify({
+                enabled: document.getElementById('ssc_enabled').checked,
+                source:  document.getElementById('ssc_source').value,
+                x: x, y: y
+            })
+        });
+        if (!r.ok) {
+            const data = await r.json();
+            alert(data.message || 'Could not save the Screen Stretch Correction settings.');
+        }
+    } catch (e) {
+        console.error('SSC: request failed', e);
+    }
+
+    // Re-sync: shows what the server really stored, and the framing overlay
+    // (drawn for the old glass shape) is redrawn. Target AR / Fit F_OV_ are
+    // buttons the user re-presses on purpose, so we leave their output alone.
+    await loadDisplayModes();
+    if (typeof framing !== 'undefined') framing.refreshOverlay();
+}
+
+/* onchange handler. The engine restart takes several seconds and
+   blanks the projection monitor, so the dropdown is locked until the
+   server reports back. */
+async function changeDisplayMode(sel) {
+    const wanted = sel.value;
+    if (!wanted || wanted === sel.dataset.current) return;
+
+    sel.disabled = true;
+    try {
+        const r = await fetch('/display_mode', {
+            method: 'POST',
+            headers: {'content-type': 'application/json'},
+            body: JSON.stringify({mode: wanted})
+        });
+        const data = await r.json();
+
+        if (!r.ok) {
+            // 400 = mode not offered, 409 = engine busy with a job,
+            // 504 = the new engine did not report back in time.
+            alert(data.message || 'Could not change the projection resolution.');
+        } else {
+            // The panel (or SDL) may have given a different size than we
+            // asked for. That is exactly what the trial-and-error here is
+            // meant to uncover, so say it out loud.
+            const asked = wanted.match(/^(\d+)x(\d+)/);
+            if (asked && (parseInt(asked[1], 10) !== data.width || parseInt(asked[2], 10) !== data.height)) {
+                alert('The engine could not open ' + wanted + ' and is running ' +
+                      data.width + 'x' + data.height + ' instead.');
+            }
+        }
+    } catch (e) {
+        console.error('Projection Res: request failed', e);
+        alert('Lost contact with the VOP server while changing the resolution.');
+    }
+
+    // Success or not, re-sync from the server so the dropdown can't
+    //claim a mode that isn't live.
+    await loadDisplayModes();
+
+    // The calibration page's framing overlay was drawn for the old
+    // panel aspect. refreshOverlay() fetches on demand and returns
+    // quietly if the calibration page isn't in the DOM. typeof guard:
+    // framing is declared further down this file.
+    if (typeof framing !== 'undefined') framing.refreshOverlay();
+}
+
+// Same ready-state pattern as the calibration init near the bottom of
+// this file: works whether or not DOMContentLoaded has already fired.
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', loadDisplayModes);
+} else {
+    loadDisplayModes();
 }
 
 async function runTask(type) {

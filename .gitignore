@@ -15,6 +15,7 @@ vop_focus_tests/
 *.mov
 *.mkv
 current_job.json
+display_mode.json
 ffmpeg_metadata.txt
 # --- Python Junk ---
 __pycache__/
