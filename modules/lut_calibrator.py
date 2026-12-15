@@ -97,7 +97,7 @@ WHITE_CLIP = 0.985
 # is accepted as it is.
 MAX_RETAKES = 4
 
-# A Capture that fails (camera busy, missing file) is retried this many times
+# A capture that fails (camera busy, missing file) is retried this many times
 # before the whole routine gives up.
 CAPTURE_RETRIES = 2
 
@@ -247,7 +247,7 @@ class _Measurer:
 
 def _run_pass(m, codes, send_table, label, progress):
     """
-    One full sweep of the wedgge, brightest step first.
+    One full sweep of the wedge, brightest step first.
 
     Going down from white means the exposure only ever needs to grow, so each
     step starts from the previous step's rung and usually needs no retake.
@@ -298,7 +298,7 @@ def _run_pass(m, codes, send_table, label, progress):
             r, raw      = results[c][-1]
             readings[i] = to_equivalent(raw, r)
     
-    # Reciprocity cross-check from steps that were re-shot at a another exposure.
+    # Reciprocity cross-check from steps that were re-shot at another exposure.
     recip = []
     for c, att in results.items():
         if len(att) < 2:
@@ -438,7 +438,7 @@ def run_calibration(capture, t_peak, log, progress=None, max_passes=4,
                 "the shadow end of the LUT is not trustworthy (exposure limit or sensor?)")
         
         if pass_no == 1:
-            # The open-loop result. this is the LUT for the loop as it is today,
+            # The open-loop result. This is the LUT for the loop as it is today,
             # with no pre-display correction in the engine.
             post_open = built['post']
         if best is None or dev < best['dev']:

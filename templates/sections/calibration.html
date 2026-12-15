@@ -269,7 +269,7 @@ No JS event handlers here.
         <div class="group-title">Loop Linearisation LUT</div>
 
         <div class="cal-status-row">
-            <span class="cal-status-row">Status:</span>
+            <span class="cal-status-label">Status:</span>
             <span id="cal_lut_status_text" class="cal-status-text">Ready</span>
         </div>
         
@@ -287,7 +287,7 @@ No JS event handlers here.
             <div class="const-group">
                 <label>Longest Exposure (s)</label>
                 <input type="number" id="cal_lut_max_exp" step="1" min="1" value="30"
-                       title="Dark steps are exposed are exposed up to this long, in doublings of t_peak, so their readings are strong. Longer = better shadows but a slower run.The camera may silently cap very long exposures; the reciprocity check below shows if it did.">
+                       title="Dark steps are exposed up to this long, in doublings of T_peak, so their readings are strong. Longer = better shadows but a slower run. The camera may silently cap very long exposures; the reciprocity check below shows if it did.">
             </div>
         </div>
 
@@ -295,7 +295,7 @@ No JS event handlers here.
             <button type="button" class="action-btn" id="cal_lut_btn"
                     title="Measure the loop and build the LUTs. Takes several minutes. Needs T_peak from ACB.">BUILD LUT</button>
             <button type="button" class="mini-btn" id="cal_lut_download_btn"
-                    title="Download the post-capture LUT (.cube, 1D, 1024). Applied to the linear TIFFs it recovers the light the footage code asked for .">DOWNLOAD .CUBE</button>
+                    title="Download the post-capture LUT (.cube, 1D, 1024). Applied to the linear TIFFs it recovers the light the footage code asked for.">DOWNLOAD .CUBE</button>
         </div>
         <hr class="section-divider">
 

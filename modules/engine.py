@@ -2921,31 +2921,31 @@ def run_persistent_engine():
                     # like any other task.
                     gain            = float(job_data.get('gain', 1.0))
                     awb_r           = float(job_data.get('awb_r', 1.0))
-                    awb_b           = float(job_data.get('awb_b', 2.0))
+                    awb_b           = float(job_data.get('awb_b', 1.0))
                     cam_res         = job_data.get('cam_res', '2028x1520')
                     lut_max_passes  = int(job_data.get('max_passes', 4))
                     lut_target_dl   = float(job_data.get('target_dl', 1.0))
                     lut_max_exp_s   = float(job_data.get('max_exposure_s', 30.))
 
                     # Side of the measured centre square as a fraction of the
-                    # frame. Bigger than the 0.05 of the peak-white routines use:
+                    # frame. Bigger than the 0.05 the peak-white routines use:
                     # the screen is a flat field here, so a larger patch only
                     # averages more noise away, and any vignetting is the same
                     # for every step and cancels out of the normalised curve.
                     lut_patch_fraction = 0.10
 
                     lut_stamp   = datetime.datetime.now().isoformat(timespec='seconds')
-                    lut_cal     = cstore.load(Static_dir)
+                    lut_cal     = cstore.load(static_dir)
                     t_peak      = lut_cal.get('t_peak')
 
-                    # T_peak is only meaningful for the gain/WB it was found
-                    # under (ACB stamps them). If they have cchanged, the white
+                    # t_peak is only meaningful for the gain/WB it was found
+                    # under (ACB stamps them). If they have changed, the white
                     # anchor of this LUT will not match how jobs are exposed.
                     lut_tm = lut_cal.get('t_peak_meta') or {}
                     if lut_tm and (abs(lut_tm.get('gain', gain) - gain) > 1e-6
                                    or abs(lut_tm.get('awb_r', awb_r) - awb_r) > 1e-3 
                                    or abs(lut_tm.get('awb_b', awb_b) - awb_b) > 1e-3):
-                        log_audit("LUT | WARNING: gain/WB differ from what peak was"
+                        log_audit("LUT | WARNING: gain/WB differ from what t_peak was "
                                   "measured under - re-run ACB first for a matching LUT")
                     def _lut_capture(send_rgb, exposure_s):
                         # Flat full-screen color, same approach as the WB and
@@ -2964,16 +2964,16 @@ def run_persistent_engine():
                                       awb_r, awb_b, cam_res)
                         hw.wait_for_sensor_prime()
                         time.sleep(total_ms / 1000.0)
-                        hw.finish.capture(cam_proc)
+                        hw.finish_capture(cam_proc)
 
                         m   = cutil.measure_centre_brightness(
-                            buf, static_dir, patch_fraction=lut_patch_fraction,
+                            buf_f, static_dir, patch_fraction=lut_patch_fraction,
                             return_dict=True)
                         # A failed capture comes back as a bright sentinel that
                         # would pass for a clipped white. Never let that into a
                         # LUT; the calibrator retries and then gives up. 
                         if not m.get('ok'):
-                            raise lcal.captureFailed("no usable DNG from the camera")
+                            raise lcal.CaptureFailed("no usable DNG from the camera")
                         return m['channel_means']
 
                     def _lut_progress(msg, current, total, eta_s):
@@ -3000,14 +3000,14 @@ def run_persistent_engine():
                         # Arrays first, summary second: if the second write
                         # failed, the stale summary would at worst describe
                         # the previous LUT, never a LUT that is not on disk.
-                        save_loop_luts(static_dir, {
+                        cstore.save_loop_luts(static_dir, {
                             'built': lut_stamp,
                             'size': int(lut_res['pre'].shape[1]),
                             'target_gamma': lut_res['target_gamma'],
                             'pre': lut_res['pre'].tolist(),
                             'post_open': lut_res['post_open'].tolist(),
-                            'post_closed': lut_res['post_closed'].tolist,
-                            'codes': lut_res['readings_best'],
+                            'post_closed': lut_res['post_closed'].tolist(),
+                            'codes': lut_res['codes'],
                             'readings_best': lut_res['readings_best'],
                         })
                         # Everything small enough to read at a glance.

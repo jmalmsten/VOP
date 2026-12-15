@@ -2321,7 +2321,7 @@ const calibration = {
     // to completions of tasks we initiated.
     taskInFlight: null,  // null | 'single' | 'acb' | 'acb_black_followup' | 'wb' | 'lut'
 
-    // When the user clicks ACB with "Isnclude black level" checked, we
+    // When the user clicks ACB with "Include black level" checked, we
     // need to remember to fire the follow-up task. Captured at task
     // start so a mid-run uncheck doesn't cancel it.
     pendingBlackFollowup: false,
@@ -2351,7 +2351,7 @@ const calibration = {
         const lutBtn = document.getElementById('cal_lut_btn');
         const lutDlBtn = document.getElementById('cal_lut_download_btn');
         if (lutBtn) lutBtn.addEventListener('click', () => this.runLoopLut());
-        if (lutDlBtn) lutBtn.addEventListener('click', () => { window.location.href = '/loop_lut.cube';});
+        if (lutDlBtn) lutDlBtn.addEventListener('click', () => { window.location.href = '/loop_lut.cube';});
 
         // Initial population of the Current Calibration readout panel.
         // If the engine has been running and writing to calibration.json,
@@ -2589,9 +2589,10 @@ const calibration = {
         const target    = parseFloat(document.getElementById('cal_lut_target').value);
         const passes    = parseInt(document.getElementById('cal_lut_passes').value);
         const maxExp    = parseFloat(document.getElementById('cal_lut_max_exp').value);
-        if (isNaN(target) || isNaN(passes) || isNaN <= (maxExp) ||
-            target <= 0 || passes < 1 || maxexp <= 0) {
-            this.setLutStatus('Bad LUT')
+        if (isNaN(target) || isNaN(passes) || isNaN(maxExp) ||
+            target <= 0 || passes < 1 || maxExp <= 0) {
+            this.setLutStatus('Bad LUT parameters');
+            return;
         }
         // The LUT is anchored to T_peak white; without ACB there is nothing to
         // anchor to. The engine checks too, this just saves a round trip.
@@ -2792,7 +2793,7 @@ const calibration = {
             const lm            = state.loop_lut_meta;
             const lutResEl      = document.getElementById('cal_lut_readout_result');
             const lutDevEl      = document.getElementById('cal_lut_readout_dev');
-            const lutWhiteEl    = document.getElementById('cal_lut_readout_White');
+            const lutWhiteEl    = document.getElementById('cal_lut_readout_white');
             const lutChecksEl   = document.getElementById('cal_lut_readout_checks');
             const lutBuiltEl    = document.getElementById('cal_lut_readout_built');
             if (lutResEl) lutResEl.classList.remove('cal-wb-readout-pass', 'cal-wb-readout-fail');
@@ -2807,7 +2808,7 @@ const calibration = {
                     '; worst: code ' + lm.worst_code + ' ' + lm.worst_channel + ')';
                 lutWhiteEl.innerText = lm.white.map(v => v.toFixed(3)).join(' / ');
                 lutChecksEl.innerText = 'reciprocity' + (lm.reciprocity_max * 100).toFixed(1) + '%, drift ' +
-                    (lm.drift_max * 1++).toFixed(1) + '%, '+ lm.floor_limited_steps + ' dim steps at max exposure';
+                    (lm.drift_max * 100).toFixed(1) + '%, '+ lm.floor_limited_steps + ' dim steps at max exposure';
                 lutBuiltEl.innerText = lm.built + ' (T_peak ' + lm.t_peak.toFixed(3) + ' s)';
             } else if (lutResEl) {
                 lutResEl.innerText      = '--';

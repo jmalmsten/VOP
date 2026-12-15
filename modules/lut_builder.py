@@ -219,7 +219,7 @@ def cube_1d_text(lut, title="VOP loop linearisation"):
                "DOMAIN_MIN 0.0 0.0 0.0",
                "DOMAIN_MAX 1.0 1.0 1.0"]
     for i in range(size):
-        lines.append(f"{lut[0,i]:.6f} {lut[1, i]:.6f} {lut[2, i]}")
+        lines.append(f"{lut[0,i]:.6f} {lut[1, i]:.6f} {lut[2, i]:.6f}")
     return "\n".join(lines) + "\n"
 
 

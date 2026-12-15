@@ -178,7 +178,7 @@ def get(static_dir, key, default=None):
 # The loop-linearisation LUTs are three 1024-point curves per LUT, several
 # thousand numbers in all. They live in their own file so calibration.json
 # stays small and human-readable(the frontend fetches it on every
-# calibration completion); the samll summary goes in calibration.json
+# calibration completion); the small summary goes in calibration.json
 # under loop_lut_meta.
 LOOP_LUT_FILENAME = "loop_luts.json"
 
