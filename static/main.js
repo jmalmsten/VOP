@@ -2801,13 +2801,13 @@ const calibration = {
                 // "Converged" = verified within the target. "stalled" is not a
                 // failure so much as the 8-bit limit;  it is shown plainly with
                 // the number so the user can judge.
-                lutResEl.innerText = lm.converged ? 'CONVERGED' : ('NOT CONVERGED(' + lm.reason + ')');
+                lutResEl.innerText = lm.converged ? 'CONVERGED' : ('NOT CONVERGED (' + lm.reason + ')');
                 lutResEl.classList.add(lm.converged ? 'cal-wb-readout-pass' :  'cal-wb-readout-fail');
                 lutDevEl.innerText = lm.raw_deviation.toFixed(2) + ' -> ' + lm.final_deviation.toFixed(2) + 
                     ' (' + lm.passes + ' pass' + (lm.passes === 1 ? '' : 'es') +
                     '; worst: code ' + lm.worst_code + ' ' + lm.worst_channel + ')';
                 lutWhiteEl.innerText = lm.white.map(v => v.toFixed(3)).join(' / ');
-                lutChecksEl.innerText = 'reciprocity' + (lm.reciprocity_max * 100).toFixed(1) + '%, drift ' +
+                lutChecksEl.innerText = 'reciprocity ' + (lm.reciprocity_max * 100).toFixed(1) + '%, drift ' +
                     (lm.drift_max * 100).toFixed(1) + '%, '+ lm.floor_limited_steps + ' dim steps at max exposure';
                 lutBuiltEl.innerText = lm.built + ' (T_peak ' + lm.t_peak.toFixed(3) + ' s)';
             } else if (lutResEl) {

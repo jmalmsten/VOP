@@ -29,7 +29,7 @@ Description:    Measurement orchestration for the loop-linearisation LUTs.
                 
                 A sensor integrates light linearly in time (reciprocity), so
                 a reading taken at rung r is put back on the t_peak scale by
-                removing that exposure's black level and dividing by 2** r:
+                removing that exposure's black level and dividing by 2 ** r:
 
                     equivalent = black_at_t_peak
                                + (raw - black_at_rung) / 2 ** r
@@ -267,7 +267,7 @@ def _run_pass(m, codes, send_table, label, progress):
 
     for k, c in enumerate(steps): 
         if progress:
-            progress(f"{label} code{c} ", k, n + 1, _eta(n - k + 5))
+            progress(f"{label} code {c} ", k, n + 1, _eta(n - k + 5))
         attempts    = m.measure_step(send_table[c], rung)
         results[c]  = attempts
         rung        = attempts[-1][0]

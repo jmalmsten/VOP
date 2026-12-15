@@ -204,7 +204,7 @@ def build_luts(codes, readings, size=1024, target_gamma=TARGET_GAMMA):
 
 def cube_1d_text(lut, title="VOP loop linearisation"):
     """
-    A (3, size) LUT as the text of an Adobe/Resolve .cube1D LUT.
+    A (3, size) LUT as the text of an Adobe/Resolve .cube 1D LUT.
 
     The .cube 1D format is plain text: a small header, then one line of
     "R G B" per entry, input running from DOMAIN_MIN to DOMAIN_MAX.
@@ -219,7 +219,7 @@ def cube_1d_text(lut, title="VOP loop linearisation"):
                "DOMAIN_MIN 0.0 0.0 0.0",
                "DOMAIN_MAX 1.0 1.0 1.0"]
     for i in range(size):
-        lines.append(f"{lut[0,i]:.6f} {lut[1, i]:.6f} {lut[2, i]:.6f}")
+        lines.append(f"{lut[0, i]:.6f} {lut[1, i]:.6f} {lut[2, i]:.6f}")
     return "\n".join(lines) + "\n"
 
 
