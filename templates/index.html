@@ -407,7 +407,7 @@
                                 <input type="checkbox" id="adm_enabled" onchange="toggleADM()">
                                 ADM
                             </label>
-                            <label class="exec-live-preview-toggle" title="Correct the projected source frames for the panel-to-camera loop, using the loop LUT built on the calibration page, so the loop behaves like a clean 2.4 gamma. Greyed out until a LUT has been built. Works in SSS and MDS mode; DRE and BRK are not affected yet.">
+                            <label class="exec-live-preview-toggle" title="Correct the projected source frames for the panel-to-camera loop, using the loop LUT built on the Calibration page, so the loop behaves like a clean 2.4 gamma. Greyed out until a LUT has been built. Works in SSS and MDS mode; DRE and BRK are not affected yet.">
                                 <input type="checkbox" id="loop_lut_on" onchange="saveJob()" disabled>
                                 Loop LUT
                             </label>
@@ -474,12 +474,12 @@
                                 <option value="true">Mono</option>
                             </select>
                         </div>
-                        <div class="cosnt-group">
+                        <div class="const-group">
                             <label>Source Encoding</label>
-                            <select id="src_encoding" onchange="saveJob()" title=""How the source files are encoded. Rec709: ordinary video / display-referred files (the default). Linear: linear-light files, for example TIFFs captured by the VOP itself. Only used when Loop LUT is on.">
+                            <select id="src_encoding" onchange="saveJob()" title="How the source files are encoded. Rec709: ordinary video / display-referred files (the default). Linear: linear-light files, for example TIFFs captured by the VOP itself. Only used when Loop LUT is on.">
                                 <option value="rec709" selected>Rec709</option>
                                 <option value="linear">Linear</option>
-                            </select>"
+                            </select>
                         </div>
                         <div class="const-group">
                             <label>Rotation Order</label>

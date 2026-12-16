@@ -525,7 +525,7 @@ def run_persistent_engine():
                         # for; the linear-source path needs it to encode.
                         tex_mgr.set_loop_lut(np.array(lut_pre), lut_src_linear,
                                              float(lut_data.get('target_gamma', 2.4)))
-                        log_audit("LUT | Loop active (source: "
+                        log_audit("LUT | Loop LUT active (source: "
                                   + ("linear" if lut_src_linear else "Rec709")
                                   + ", LUT built "+ str(lut_data.get('built')) + ").")
                     else:

@@ -331,11 +331,11 @@ async function saveJob() {
 
 /* LOOP LUT CHECKBOX AVAILABILITY
  * The "Loop LUT" checkbox in the Execute panel only makes sense once a loop
- * LUT has been built on the Calibration page. This asks the server wether
+ * LUT has been built on the Calibration page. This asks the server whether
  * one exists (/calibration_state carries loop_lut_meta after a successful
- * build)and greys the checkbox out when it does not.
+ * build) and greys the checkbox out when it does not.
  * 
- * IF there is no LUT but the box was ticked (a saved job on another machine,
+ * If there is no LUT but the box was ticked (a saved job on another machine,
  * or the LUT file was removed), it is unticked and the job re-saved, so the
  * saved job never claims a correction that will not be applied.
  * 
