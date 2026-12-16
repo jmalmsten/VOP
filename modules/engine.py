@@ -506,6 +506,31 @@ def run_persistent_engine():
             mono_active = (job_data.get('mono_mode') == True)
             prog['mono_mode'].value = mono_active
 
+            # LOOP LUT SETUP
+            # If the Loop LUT box is ticked and a LUT has been built, tell
+            # the texture manager to bake it into every source frame as the
+            # frame is loaded. Done once per frame, not per smear subframe.
+            # A saved job that asks for it on a machine with no LUT, or in
+            # a mode that does not support it yet, just renders as it
+            # always did (and says why in the log).
+            if job_data.get('loop_lut_on') == True:
+                if str(job_data.get('smear_mode', 'SSS')).upper() not in ('SSS', 'MDS'):
+                    log_audit("LUT | Loop LUT is not applied in DRE/BRK mode yet - ignoring.")
+                else:
+                    lut_data = cstore.load_loop_luts(static_dir)
+                    lut_pre  = lut_data.get('pre')
+                    if lut_pre and np.array(lut_pre).ndim == 2:
+                        lut_src_linear = (job_data.get('src_encoding') == 'linear')
+                        # target_gamma is the decode gamma the LUT was built
+                        # for; the linear-source path needs it to encode.
+                        tex_mgr.set_loop_lut(np.array(lut_pre), lut_src_linear,
+                                             float(lut_data.get('target_gamma', 2.4)))
+                        log_audit("LUT | Loop active (source: "
+                                  + ("linear" if lut_src_linear else "Rec709")
+                                  + ", LUT built "+ str(lut_data.get('built')) + ").")
+                    else:
+                        log_audit("LUT | Loop LUT is on but no LUT has been built - ignoring.")
+
             mag_scale = float(job_data.get('coord_scale', 1.0))
             # Per-bipack-layer world scales. The PM key 'coord_scale' is 
             # unchanged for backward compatibility. BP1 inherits the old 

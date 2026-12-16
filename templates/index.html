@@ -407,6 +407,10 @@
                                 <input type="checkbox" id="adm_enabled" onchange="toggleADM()">
                                 ADM
                             </label>
+                            <label class="exec-live-preview-toggle" title="Correct the projected source frames for the panel-to-camera loop, using the loop LUT built on the calibration page, so the loop behaves like a clean 2.4 gamma. Greyed out until a LUT has been built. Works in SSS and MDS mode; DRE and BRK are not affected yet.">
+                                <input type="checkbox" id="loop_lut_on" onchange="saveJob()" disabled>
+                                Loop LUT
+                            </label>
                         </div>
                     </div>
                 </div>
@@ -440,20 +444,54 @@
                                 <option value="1332x990">1332x990 - Binned</option>
                             </optgroup>
                         </select></div>
-                        <div class="const-group"><label>FPS</label><input id="fps" type="number" value="24"></div>
-                        <div class="const-group"><label>Gain</label><input id="gain" type="number" value="1.0"></div>
-                        <div class="const-group"><label>AWB R</label><input id="awb_r" value="1.0"></div>
-                        <div class="const-group"><label>AWB B</label><input id="awb_b" value="1.0"></div>
-                        <div class="const-group"><label>Comp</label><select id="tiff_compression"><option value="zip">ZIP</option><option value="none">None</option></select></div>
-                        <div class="const-group"><label>Sensor Color</label><select id="mono_mode" onchange="saveJob()"><option value="false">Color</option><option value="true">Mono</option></select></div>
-                        <div class="const-group"><label>Rotation Order</label><select id="rot_order" onchange="saveJob()" title="Order in which the three Euler axes are applied. Read left-to-right: leftmost axis is applied first (innermost / local-axis spin), rightmost is applied last (outermost / dominant sweep). XYZ is the conventional default and matches the previous hardcoded behavior.">
-                            <option value="XYZ" selected>XYZ (Pitch → Roll → Yaw)</option>
-                            <option value="XZY">XZY (Pitch → Yaw → Roll)</option>
-                            <option value="YXZ">YXZ (Roll → Pitch → Yaw)</option>
-                            <option value="YZX">YZX (Roll → Yaw → Pitch)</option>
-                            <option value="ZXY">ZXY (Yaw → Pitch → Roll)</option>
-                            <option value="ZYX">ZYX (Yaw → Roll → Pitch)</option>
-                        </select></div>
+                        <div class="const-group">
+                            <label>FPS</label>
+                            <input id="fps" type="number" value="24">
+                        </div>
+                        <div class="const-group">
+                            <label>Gain</label>
+                            <input id="gain" type="number" value="1.0">
+                        </div>
+                        <div class="const-group">
+                            <label>AWB R</label>
+                            <input id="awb_r" value="1.0">
+                        </div>
+                        <div class="const-group">
+                            <label>AWB B</label>
+                            <input id="awb_b" value="1.0">
+                        </div>
+                        <div class="const-group">
+                            <label>Comp</label>
+                            <select id="tiff_compression">
+                                <option value="zip">ZIP</option>
+                                <option value="none">None</option>
+                            </select>
+                        </div>
+                        <div class="const-group">
+                            <label>Sensor Color</label>
+                            <select id="mono_mode" onchange="saveJob()">
+                                <option value="false">Color</option>
+                                <option value="true">Mono</option>
+                            </select>
+                        </div>
+                        <div class="cosnt-group">
+                            <label>Source Encoding</label>
+                            <select id="src_encoding" onchange="saveJob()" title=""How the source files are encoded. Rec709: ordinary video / display-referred files (the default). Linear: linear-light files, for example TIFFs captured by the VOP itself. Only used when Loop LUT is on.">
+                                <option value="rec709" selected>Rec709</option>
+                                <option value="linear">Linear</option>
+                            </select>"
+                        </div>
+                        <div class="const-group">
+                            <label>Rotation Order</label>
+                            <select id="rot_order" onchange="saveJob()" title="Order in which the three Euler axes are applied. Read left-to-right: leftmost axis is applied first (innermost / local-axis spin), rightmost is applied last (outermost / dominant sweep). XYZ is the conventional default and matches the previous hardcoded behavior.">
+                                <option value="XYZ" selected>XYZ (Pitch → Roll → Yaw)</option>
+                                <option value="XZY">XZY (Pitch → Yaw → Roll)</option>
+                                <option value="YXZ">YXZ (Roll → Pitch → Yaw)</option>
+                                <option value="YZX">YZX (Roll → Yaw → Pitch)</option>
+                                <option value="ZXY">ZXY (Yaw → Pitch → Roll)</option>
+                                <option value="ZYX">ZYX (Yaw → Roll → Pitch)</option>
+                            </select>
+                        </div>
                         <!-- PROJECTION RESOLUTION
                             Filled at page load by loadDisplayModes() in 
                             main.js from /display_modes (the panel's EDID
@@ -664,7 +702,7 @@
         </div>
         <!-- {% include 'sections/cheat-sheet.html' %} -->
     </div>
-    <script src="{{ url_for('static', filename='main.js') }}?v=89"></script>
+    <script src="{{ url_for('static', filename='main.js') }}?v=90"></script>
     <!-- Page navigation handler. The Calibration page logic
              lives in main.js, but this small toggle is
              page-structural and stays here to avoid coupling

@@ -329,6 +329,41 @@ async function saveJob() {
     });
 }
 
+/* LOOP LUT CHECKBOX AVAILABILITY
+ * The "Loop LUT" checkbox in the Execute panel only makes sense once a loop
+ * LUT has been built on the Calibration page. This asks the server wether
+ * one exists (/calibration_state carries loop_lut_meta after a successful
+ * build)and greys the checkbox out when it does not.
+ * 
+ * IF there is no LUT but the box was ticked (a saved job on another machine,
+ * or the LUT file was removed), it is unticked and the job re-saved, so the
+ * saved job never claims a correction that will not be applied.
+ * 
+ * Called after the first-load hydration (the saved tick has just been
+ * restored by then) and after every LUT build finishes.
+ */
+async function refreshLoopLutControl(){
+    const box = document.getElementById('loop_lut_on');
+    if (!box) return;
+
+    let haveLut = false;
+    try {
+        const r  = await fetch('/calibration_state');
+        const st = await r.json();
+        haveLut  = !!(st && st.loop_lut_meta);
+    } catch (e) {
+        // Server unreachable: leave the box as it is. The next call
+        // (or the engine's own check) sorts it out.
+        return;
+    }
+
+    box.disabled = !haveLut;
+    if (!haveLut && box.checked){
+        box.checked = false;
+        saveJob();
+    }
+}
+
 /* Back-compat alias for triggerSync(). The codebase used to wire every
  * input's onchange to this name, and some dynamically-added inputs
  * (BRK / MDS keyframe rows, eventually anything still referencing it)
@@ -1538,6 +1573,8 @@ setInterval(async () => {
                 setADM(st.params.adm_enabled === true || st.params.adm_enabled === 'true');
             }
 
+            refreshLoopLutControl();
+
             document.getElementById('probe_img').src = '/static/probe_live.jpg?t=' + Date.now();
             isFirstLoad = false;
         }
@@ -2683,6 +2720,10 @@ const calibration = {
         if (completedTask === 'lut') {
             const ls = this.lastState && this.lastState.loop_lut_status;
             this.setLutStatus(ls && !ls.ok ? ls.message : 'Ready');
+            
+            // A first successful build is what un-greys the Execute panel's
+            // Loop LUT checkbox.
+            refreshLoopLutControl();
         }
 
         // Normal completion (no follow-up pending).

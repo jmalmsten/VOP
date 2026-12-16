@@ -348,6 +348,56 @@ def init_calibration_targets(ctx):
     return cal_prog, cal_vao
 
 
+def make_loop_lut_tables(lut, src_linear, gamma):
+    """
+    Turn the (3, n) pre-display LUT into ready-made lookup tables, one for
+    8-bit sources and one for 16-bit sources.
+
+    Each table has one row per possible source value (256 or 65536) and
+    three columns (R, G, B): the value to put in the texture instead.
+    Building them once per job means baking a frame later is a plain table
+    lookup, with no per-pixel maths.
+
+    src_linear: the source holds linear light, so it is encoded with
+    ^(1/gamma) first (gamma = the decode gamma the LUT was built for).
+    Rec709 / display referred sources skip that step: their values already
+    are code-like, and the LUT takes them as they are.
+    """
+    lut     = np.asarray(lut, dtype=np.float64)
+    n       = lut.shape[1]
+    grid    = np.arrange(n)
+    tables  = {}
+    for dtype, top in ((np.uint8, 255), (np.uint16, 65535)):
+        v = np.arrange(top + 1, dtype=np.float64) / top # every possible source value, 0..1
+        if src_linear:
+            v = v ** (1.0 / gamma)
+        pos = v * (n - 1)
+        out = np.epmty((top + 1, 3), dtype.np.float64)
+        for ch in range(3):
+            out[:, ch] = np.interp(pos, grid, lut[ch])
+        tables[np.dtype(dtype)] = np.round(np.clip(out, 0.0, 1.0) * top).astype(dtype)
+    return tables
+
+
+def apply_loop_lut(img, tables):
+    """
+    Bake the loop LUT into a decoded RGB frame (uint8 or uint16, H x W X 3).
+
+    Any other dtype is returned untouched: the tables only cover the two
+    bit depths cv2.imread hands us for the supported still formats.
+    """
+    table = tables.get(img.dtype)
+    if table is None:
+        return img
+    if img.dtype == np.uint8:
+        # cv2.LUT is the fast native path for 8-bit: a 256, 1, 3) table
+        # applies one column per channel.
+        return cv2.LUT(img, table.reshape(256, 1, 3))
+    out = np.empty_like(img)
+    for ch in range(3):
+        out[:, :, ch] = table[:, ch][img[:, :, ch]]
+    return out
+
 class TextureManager:
     """
     Per-layer image cache and texture loader for the engine.
@@ -396,6 +446,10 @@ class TextureManager:
         # produces ONE warning instead of one per rendered frame.
         self._warned_paths = set()
 
+        # Loop-LUT lookup tables (see set_loop_lut). None = off, in which
+        # case load() behaves exactllyas it always did.
+        self.loop_lut_tables = None
+
         # 1x1 pure-white texture used as a pass-through stand-in whenever a 
         # layer is hidden (eye-toggle off) or has no source frames on disk. 
         # White is multiplicatively identity in the blend pipeline, so swapping
@@ -430,6 +484,21 @@ class TextureManager:
 
             else:
                 self.layer_files[layer_key] = []
+
+    def set_loop_lut(self, lut, src_linear, gamma):
+        """
+        Switch on the pre-display loop LUT for every frame loaded from now on.
+
+        The LUT is baked into each source frame ONCE, when it is loaded
+        from disk and before it is cached, so the render loop never
+        repeats it: all the smear subframes of an exposure reuse the same
+        cached, already-corrected texture.
+
+        Call it before the first load(). The cache is per TextureManager
+        and a new manager is made for every engine command, so frames
+        cached without the LUT can never be mixed with frames cached with it.
+        """
+        self.loop_lut_tables = make_loop_lut_tables(lut, src_linear, gamma)
 
     def load(self, playhead, layer='pm'):
         """
@@ -522,6 +591,12 @@ class TextureManager:
 
         h, w = img.shape[:2]
         img = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+
+        # Loop LUT, correct the frame for the panel-to-camera loop, once,
+        # here on the cache miss (after alpha has been premultiplied, so
+        # transparent areas stay black). Skipped when the LUT is off.
+        if self.loop_lut_tables is not None:
+            img = apply_loop_lut(img, self.loop_lut_tables)
         
         # Flip vertically: OpenCV is (0,0)=top-left, OpenGL is (0,0)=bottom-left.
         img = cv2.flip(img, 0)
