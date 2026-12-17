@@ -607,7 +607,7 @@ def run_persistent_engine():
 
             # Announce rendering state to the UI via the heartbeat file
             with open("/tmp/vop_heartbeat", "w") as hbf:
-                json.dump({"status": "rendering", "msg": f"Starting {task}...", "current": 0, "total": 1, "eta": 0, "est_mb": 0.0}, hbf)
+                json.dump({"status": "rendering", "msg": f"Exposing {task}...", "current": 0, "total": 1, "eta": 0, "est_mb": 0.0}, hbf)
 
             # ---------------------------------------------------------
             # NESTED RENDER FUNCTIONS
