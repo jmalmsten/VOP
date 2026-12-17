@@ -1023,7 +1023,7 @@ function addMDSKeyframe() {
             <input type="color" id="mds_cg${idx}" value="${vals.cg}" onchange="updateHex(this, 'mds_cg${idx}_hex')">
             <input type="hidden" id="mds_cg${idx}_hex" value="${vals.cg}">
             <input type="number" step="0.1" id="mds_s${idx}" value="${vals.exp}">
-            <button class="del-btn" onclick="this.parentElement.parentElement.remove(); reindexMDS();">X</button>
+            <button class="del-btn" onclick="this.parentElement.parentElement.remove(); reindexMDS(); saveJob();">X</button>
         </div>
         <div class="sheet-row mds-smear-row">
             <div></div><div></div><div></div><div></div>
@@ -1341,7 +1341,7 @@ function addSSSKeyframe() {
         <input type="number" step="0.1" id="sss_exp${idx}" value="${vals.exp}">
         <input type="number" step="0.1" id="sss_sd${idx}" value="${vals.sd}">
         <input type="number" step="0.1" id="sss_ph${idx}" value="${vals.ph}">
-        <button class="del-btn" onclick="this.parentElement.remove(); reindexSSS();">X</button>
+        <button class="del-btn" onclick="this.parentElement.remove(); reindexSSS(); saveJob();">X</button>
     `;
     body.appendChild(row);
     reindexSSS();
@@ -1535,6 +1535,14 @@ setInterval(async () => {
             sssMasterCount = 0;
             brkMasterCount = 0;
 
+            brkMasterCount = 0;
+            // DRE rows get the same treatment as the other sheets: clear the old
+            // rows, then rebuild belows, Without this dreBody is undefined, the
+            // rebuild throws, and the page keeps resetting itself every second)
+            const dreBody = document.getElementById('dre_sheet_body');
+            if (dreBody) dreBody.innerHTML = '';
+            dreMasterCount = 0;
+
             // 3. Dynamically build the exact number of empty HTML rows needed
             for (let i = 0; i < maxMDS; i++) addMDSKeyframe();
             for (let i = 0; i < maxSSS; i++) addSSSKeyframe();
@@ -1556,9 +1564,9 @@ setInterval(async () => {
             };
             dropFillers('.mds-master-row',   'mds_f', savedIds.mds);
             dropFillers('.sss-master-row',   'sss_f', savedIds.sss);
-            dropFillers('.brk-keyframe-row', 'brg_f', savedIds.brk);
+            dropFillers('.brk-keyframe-row', 'brk_f', savedIds.brk);
             dropFillers('.dre-keyframe-row', 'dre_f', savedIds.dre);
-            reindexMDS(); reindexSSS; // fix the visible row numbers.
+            reindexMDS(); reindexSSS(); // fix the visible row numbers.
 
             // 4. Now that the input fields exist, hydrate them with the saved values
             for (const [k, v] of Object.entries(st.params)) {
@@ -1708,6 +1716,7 @@ setInterval(async () => {
         }
     } catch(e) {
         console.error("Poll Error:", e);
+        isHydrating = false;
         // fetch() (or the JSON parse) threw, meaning the Pi's web server
         // did not answer this tick - so mark the indicator OFFLINE. This
         // is the fix for the "always ONLINE" bug: previously the catch
