@@ -320,7 +320,14 @@ async function applyTargetAR() {
  * preview only refreshes when the user explicitly asks for it via
  * the PROJ PROBE / CAM VIEW / COMP VIEW buttons.
  */
+
+// True only while the first-load rebuild is running. Guards savedJob so the
+// rebuild's temporary rows (created with default values, before the saved
+// values are filled in) can never be written to the server.
+let isHydrating = false;
+
 async function saveJob() {
+    if (isHydrating) return; // rebuild in progress: nothing real to save
     local_sync_ts = Date.now();
     await fetch('/save_job', {
         method: 'POST',
@@ -1484,6 +1491,16 @@ setInterval(async () => {
             let maxMDS = 0;
             let maxSSS = 0;
 
+            // Collect the exact keyframe IDs present in the saved job, per sheet.
+            // A regex (not startsWith) so fields like 'sss_fade3' can't count as rows.
+            const savedIds = { mds: new Set(), sss: new Set(), brk: new Set(), dre: new Set() };
+            for (const key of Object.keys(st.params)) {
+                const m = /^(mds|sss|brk|dre)_f(\d+)$/.exec(key);
+                if (m) savedIds[m[1]].add(parseInt(m[2], 10));
+            }
+            let maxDRE = savedIds.dre.size ? Math.max(...savedIds.dre) : 0;
+            isHydrating = true; // block saves until the end of step 4.
+
             // 1. Scan the imported parameters to find the highest keyframe index.
             //
             // NOTE: DRE is missing from this scan - pre-existing bug,
@@ -1524,6 +1541,24 @@ setInterval(async () => {
             if (brkBody) {
                 for (let i = 0; i < maxBRK; i++) addBRKKeyframe();
             }
+            if (dreBody) {
+                for (let i = 0; i < maxDRE; i++) addDREKeyframe();
+            }
+
+            // Remove the filler rows the 1..max loops created for IDs that were
+            //deleted earlier. This is what stops the phantom keyframes.
+            const dropFillers = (rowSel, idPrefix, wanted) => {
+                document.querySelectorAll(rowSel).forEach(row => {
+                    const inp = row.querySelector(`input[id^="${idPrefix}"]`);
+                    const n = inp ? parseInt(inp.id.replace(idPrefix, ''), 10) : NaN;
+                    if (!wanted.has(n)) (row.closest('.mds-keyframe-group') || row).remove();
+                });
+            };
+            dropFillers('.mds-master-row',   'mds_f', savedIds.mds);
+            dropFillers('.sss-master-row',   'sss_f', savedIds.sss);
+            dropFillers('.brk-keyframe-row', 'brg_f', savedIds.brk);
+            dropFillers('.dre-keyframe-row', 'dre_f', savedIds.dre);
+            reindexMDS(); reindexSSS; // fix the visible row numbers.
 
             // 4. Now that the input fields exist, hydrate them with the saved values
             for (const [k, v] of Object.entries(st.params)) {
@@ -1545,6 +1580,8 @@ setInterval(async () => {
                     }
                 }
             }
+            
+            isHydrating = false; // rebuild finished, saves are allowed again.
 
             // Read the mode that was just injected from the server parameters
             const loadedMode = document.getElementById('smear_mode');

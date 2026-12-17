@@ -62,3 +62,4 @@ If you noticed that things jumped from v26.1.3 to 26.2.4 without a release. It's
 
 - **Patch 12: More exposure flicker fixes -** Rebuilding how the VOP counts time. This also to minimize flickering. 
 
+- **Patch 16: fixing phantom keyframes from appearing when switching devices -** Hopefully this will  make it so users don't have to remove dummy keyframes when moving between a laptop, desktop or phone to another device with the same exposure sheet session. 
