@@ -690,6 +690,16 @@
                 <div class="sheet-container" id="dre_wrapper" style="display: none;">
                     {% include 'sections/dre-xsheet.html' %}
                 </div>
+                <!-- KEYFRAME MOVE BAR
+                     Shown (via body.kf-move-active) only while a keyframe's radio is ticked.
+                     position: fixed, so it stays put on screen while the moving row travels.
+                -->
+                <div class="kf-move-bar" id="kf_move_bar">
+                    <button type="button" class="mini-btn" id="kf_move_up" onclick="kfMoveSelected(-1)" title="Move keyframe up (Arrow Up)">&#9650;</button>
+                    <span class="kf-move-label" id="kf_move_label"></span>
+                    <button type="button" class="minibtn" id="kf_move_down" onclick="kfMoveSelected(1)" title="Move keyframe down (Arrow Down)">&#9660;</button>
+                    <button type="button" class="minibtn" onclick="kfExitMove()" title="Finish moving (Enter)">Done</button>
+                </div>
                 
             </div>
         </div>
