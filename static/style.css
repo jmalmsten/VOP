@@ -2056,7 +2056,7 @@ body.ssc-on.ssc-custom .ssc-custom-row {
     box-shadow:             0 0 0 2px var(--color-accent);
     border-radius:          3px;
     scroll-margin-top:      70px;
-    scroll-margin-bottom:   90px
+    scroll-margin-bottom:   90px;
 }
 
 /* Fixed control bar: same spot on screen no matter where the row goes. */
