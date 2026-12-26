@@ -84,6 +84,7 @@ document.addEventListener('DOMContentLoaded', () => {
         // a one-way operation. Nuke Job already exists for the
         // "I want a clean slate" use case.
         modeSelect.addEventListener('change', function(e) {
+            kfExitMoveMove(); // a keyframe in move mode belongs to the sheet we are leaving
             currentMode = this.value;
             toggleSheetVisibility();
             saveJob();
@@ -1075,6 +1076,7 @@ function addMDSKeyframe() {
         </div>
         <hr class="section-divider">`;
     body.appendChild(row);
+    kfDecorateRow(row); // radio +  "+" button in the left gutter
     reindexMDS();
 }
 
@@ -1181,6 +1183,7 @@ function addBRKKeyframe() {
     });
 
     document.getElementById('brk_sheet_body').appendChild(row);
+    kfDecorateRow(row); // radio + "+" button in the left gutter.
     triggerSync();
 }
 
@@ -1240,6 +1243,7 @@ function addDREKeyframe() {
     });
     
     document.getElementById('dre_sheet_body').appendChild(row);
+    kfDecorateRow(row);    // radio + "+" button in the left gutter
     triggerSync();
 }
 
@@ -1344,6 +1348,7 @@ function addSSSKeyframe() {
         <button class="del-btn" onclick="this.parentElement.remove(); reindexSSS(); saveJob();">X</button>
     `;
     body.appendChild(row);
+    kfDecorateRow(row);         // radio + "+" button in the left gutter
     reindexSSS();
 }
 
@@ -1652,9 +1657,29 @@ function kfDecorateRow(row) {
     plus.textContent    = '+';
     plus.title          = 'Insert a keyframe below this one (copy of this one)';
     plus.addEventListener('click', () => kfInsertAfter(row));
+
     row.appendChild(radio);
     row.appendChild(plus);
 }
+
+// Keyboard, only while a keyframe is in move mode. Registered in the CAPTURE
+// phase on window so it runs BEFORE the Up/Down field-navigation handler
+// further down this file (which would otherwise hop focus between fields).
+window.addEventListener('keydown', function (e) {
+    if (!kfActive()) return;
+    // Leave Ctrl/Alt/Meta/Shift combos alone (Ctrl+Up/Down steps number fields).
+    if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+
+    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+        e.preventDefault();
+        e.stopPropagation();
+        kfMoveSelected(e.key === 'ArrowUp' ? -1 : 1);
+    } else if (e.key === 'Enter' || e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        kfExitMove();
+    }
+}, true);
 
 // ---------------------------------------------------------------------------
 // Per-gate frame readouts (####/#### current/total in each mag box title).

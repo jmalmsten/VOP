@@ -26,6 +26,8 @@ If you noticed that things jumped from v26.1.3 to 26.2.4 without a release. It's
 
 - **Patch 15: Adding LUT system for more accurate transfers. -** In order to make this machine more accurate for work later on. I put in tools to build a LUT that corrects for the projection screen and keeps things as linear as possible while showing images results that are close to the intended result. 
 
+- **Patch 17: Adding ability to move a row up and down the exposure sheets. -** FINALLY we can move rows without having to retype them. :)
+
 ## Changed:
 
 - **Patch 1: Fixing layout -** Rearranged a few of the sections to better use the screen real estate. 
