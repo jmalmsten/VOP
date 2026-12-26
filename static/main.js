@@ -84,7 +84,7 @@ document.addEventListener('DOMContentLoaded', () => {
         // a one-way operation. Nuke Job already exists for the
         // "I want a clean slate" use case.
         modeSelect.addEventListener('change', function(e) {
-            kfExitMoveMove(); // a keyframe in move mode belongs to the sheet we are leaving
+            kfExitMove(); // a keyframe in move mode belongs to the sheet we are
             currentMode = this.value;
             toggleSheetVisibility();
             saveJob();
@@ -1461,7 +1461,7 @@ function updateHex(el, targetId) { document.getElementById(targetId).value = el.
 const KF_FRAME_TRAVELS = false;
 
 // Per-sheet lookup. rowSel finds one keyframe (MDS: the whole group of
-// master + START + STOP sub-rows); frameId recognises that rows's FR input;
+// master + START + STOP sub-rows); frameId recognises that row's FR input;
 // add is that sheet's own "append a keyframe" function.
 const KF_SHEETS = {
     SSS: { rowSel: '.sss-master-row',     frameId: /^sss_f\d+$/, add: () => addSSSKeyframe() },
@@ -1490,7 +1490,7 @@ function kfFrameField(row) {
     return kfFields(row).find(el => KF_SHEETS[currentMode].frameId.test(el.id));
 }
 
-// Snapshowt of a row's values (checkboxes give true/false, the rest text).
+// Snapshot of a row's values (checkboxes give true/false, the rest text).
 function kfRead(row) {
     return kfFields(row).map(el => (el.type === 'checkbox') ? el.checked : el.value);
 }
@@ -1507,7 +1507,7 @@ function kfWrite(row, vals, includeFrame) {
     fields.forEach((el, n) => {
         if (el === frame && !includeFrame) return;
         if (el.type === 'checkbox') el.checked = vals[n];
-        else                        el.checked = vals[n];
+        else                        el.value = vals[n];
     });
     return true;
 }
@@ -1536,7 +1536,7 @@ function kfSelect(row) {
     document.body.classList.add('kf-move-active');   // shows the control bar
     kfUpdateBar();
     // Keep the moving row on screen as it travels (scroll-margin in the CSS
-    //keeps it clearof the control bar).
+    //keeps it clear of the control bar).
     row.scrollIntoView({ block: 'nearest' });
 }
 
@@ -1544,7 +1544,7 @@ function kfSelect(row) {
 function kfExitMove() {
     if (kfMoveRow) {
         kfMoveRow.classList.remove('kf-moving');
-        const radio = kfMoveRow.querySelector(':scopåe > .kf-move-radio');
+        const radio = kfMoveRow.querySelector(':scope > .kf-move-radio');
         if (radio) radio.checked = false;
     }
     kfMoveRow = null;
@@ -1574,11 +1574,11 @@ function kfMoveSelected(dir) {
 
     // Swap the values of the two rows (see the banner above).
     const a = kfRead(rows[i]);
-    const b = kfread(rows[j]);
+    const b = kfRead(rows[j]);
     kfWrite(rows[i], b, KF_FRAME_TRAVELS);
     kfWrite(rows[j], a, KF_FRAME_TRAVELS);
 
-    // The keyframe now lives one slot over, so the highllight follows it.
+    // The keyframe now lives one slot over, so the highlight follows it.
     kfSelect(rows[j]);
     saveJob();
 }
@@ -1604,7 +1604,7 @@ function kfInsertAfter(row) {
     //    overwritten before it has been copied. FR travels here: the existing
     //    keyframes must keep their own timing.
     for (let j = rows.length - 1; j > k + 1; j--) {
-        kfWrite(rows[k + 1], kfRead(rows[k]), true);
+        kfWrite(rows[j], kfRead(rows[j - 1]), true);
     }
 
     // 3. The freed slot below k becomes a copy of row k.
@@ -1623,7 +1623,7 @@ function kfInsertAfter(row) {
 
     // 5. SSS/MDS: blank GATE on the new row (BRK keeps its own default of 1).
     if (currentMode === 'SSS' || currentMode === 'MDS') {
-        kfFields(rows[k + 1]). forEach(el => { if (/_gate±\d+$/.test(el.id)) el.value = ''; });
+        kfFields(rows[k + 1]).forEach(el => { if (/_gate\d+$/.test(el.id)) el.value = ''; });
     }
 
     saveJob();
@@ -1639,7 +1639,7 @@ function kfDecorateRow(row) {
 
     const radio = document.createElement('input');
     radio.type      = 'radio';               // Deliberately NO name/id: no native
-    radio.classNAme = 'kf-ui kf-move-radio'; // grouping, and collectParams skips it
+    radio.className = 'kf-ui kf-move-radio'; // grouping, and collectParams skips it
     radio.tabIndex  = -1;
     radio.title     = 'Move this keyframe (Up/down arrows, Enter to finish)';
     radio.addEventListener('click', () => {

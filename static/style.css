@@ -1996,8 +1996,8 @@ body.ssc-on.ssc-custom .ssc-custom-row {
    positioned, so none of the grid-template-columns above change.
    ============================================================ */
 
-/* The gutter. HEader rows sit inside .vop-sheet too, so they shift
-   with the data rows and the colulmns stay lined up. */
+/* The gutter. Header rows sit inside .vop-sheet too, so they shift
+   with the data rows and the columns stay lined up. */
 .vop-sheet {
     padding-left:   26px;
 }
@@ -2030,8 +2030,8 @@ body.ssc-on.ssc-custom .ssc-custom-row {
     padding:            0;
     line-height:        14px;
     font-size:          14px;
-    font-height:        bold;
-    font-align:         center;
+    font-weight:        bold;
+    text-align:         center;
     color:              var(--color-accent);
     background:         var(--tag-master-bg);
     border:             1px solid var(--color-accent);
@@ -2040,7 +2040,7 @@ body.ssc-on.ssc-custom .ssc-custom-row {
     opacity:            0.55;
 }
 
-.vop-sheet .kf-instert-btn:hover {
+.vop-sheet .kf-insert-btn:hover {
     opacity:            1;
 }
 
@@ -2060,7 +2060,7 @@ body.ssc-on.ssc-custom .ssc-custom-row {
 }
 
 /* Fixed control bar: same spot on screen no matter where the row goes. */
-kf-move-bar {
+.kf-move-bar {
     display:            none;
     position:           fixed;
     bottom:             20px;
@@ -2071,6 +2071,7 @@ kf-move-bar {
     gap:                10px;
     padding:            8px 14px;
     background:         var(--bg-input-field);
+    border:             1px solid var(--color-accent);
     border-radius:      var(--radius-small);
     box-shadow:         0 4px 16px rgba(0, 0, 0, 0.7);
 }

@@ -32,14 +32,14 @@
 <head>
     <meta charset="UTF-8">
     <title>VOP v26.2</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=59">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=60">
 </head>
 <body>
     <div class="container">
         
         <div class="vop-header">
             <!-- Page title -->
-            <h2>VOP v26.2.16</h2>
+            <h2>VOP v26.2.17</h2>
 
             <!-- Page navigation. Click to switch between Main
                  (job editor + status + xsheet) and Calibration
@@ -697,8 +697,8 @@
                 <div class="kf-move-bar" id="kf_move_bar">
                     <button type="button" class="mini-btn" id="kf_move_up" onclick="kfMoveSelected(-1)" title="Move keyframe up (Arrow Up)">&#9650;</button>
                     <span class="kf-move-label" id="kf_move_label"></span>
-                    <button type="button" class="minibtn" id="kf_move_down" onclick="kfMoveSelected(1)" title="Move keyframe down (Arrow Down)">&#9660;</button>
-                    <button type="button" class="minibtn" onclick="kfExitMove()" title="Finish moving (Enter)">Done</button>
+                    <button type="button" class="mini-btn" id="kf_move_down" onclick="kfMoveSelected(1)" title="Move keyframe down (Arrow Down)">&#9660;</button>
+                    <button type="button" class="mini-btn" onclick="kfExitMove()" title="Finish moving (Enter)">Done</button>
                 </div>
                 
             </div>
@@ -712,7 +712,7 @@
         </div>
         <!-- {% include 'sections/cheat-sheet.html' %} -->
     </div>
-    <script src="{{ url_for('static', filename='main.js') }}?v=92"></script>
+    <script src="{{ url_for('static', filename='main.js') }}?v=93"></script>
     <!-- Page navigation handler. The Calibration page logic
              lives in main.js, but this small toggle is
              page-structural and stays here to avoid coupling
