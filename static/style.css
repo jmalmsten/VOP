@@ -1990,63 +1990,104 @@ body.ssc-on.ssc-custom .ssc-custom-row {
 }
 
 /* ============================================================
-   KEYFRAME MOVE MODE + "+" INSERT BUTTONS
-   Built by kfDecorateRow() in main.js. Both controls live in a
-   26px gutter to the LEFT of the sheet and are absolutely
-   positioned, so none of the grid-template-columns above change.
+   KEYFRAME MOVE MODE, "+" INSERT AND DELETE BUTTONS
+   Built by kfDecorateRow() in main.js. All three small buttons
+   live in a 46px gutter to the LEFT of the sheet and are
+   absolutely positioned, so none of the grid-template-columns
+   above change. Gutter layout, left to right:
+        [X delete]  [M move / + insert]
    ============================================================ */
 
 /* The gutter. Header rows sit inside .vop-sheet too, so they shift
    with the data rows and the columns stay lined up. */
 .vop-sheet {
-    padding-left:   26px;
+    padding-left:       46px;
 }
 
 /* Each keyframe row (MDS: the whole master+START+STOP group) is the
-   positioning parent for its own radio and "+" button. */
+   positioning parent for its own gutter buttons. */
 .kf-row {
-    position:   relative;
+    position:           relative;
 }
 
-.vop-sheet input.kf-move-radio {
+/* Shared look of the three gutter buttons: small, outlined, dim until
+   hovered, so they don't shout over the sheet. */
+.vop-sheet .kf-move-btn,
+.vop-sheet .kf-insert-btn,
+.vop-sheet .kf-del {
     position:           absolute;
-    left:               -22px;
-    top:                6px;
+    box-sizing:         border-box;
     width:              14px;
     height:             14px;
     margin:             0;
     padding:            0;
-    cursor:             pointer;
-    accent-color:       var(--color-accent);
-}
-
-/* "+" insert button, in the gutter, centered on the gap below its row */
-.vop-sheet .kf-insert-btn {
-    position:           absolute;
-    left:               -23px;
-    bottom:             -11px;
-    width:              16px;
-    height:             16px;
-    padding:            0;
-    line-height:        14px;
-    font-size:          14px;
+    font-family:        sans-serif;
+    font-size:          10px;
     font-weight:        bold;
+    line-height:        12px;
     text-align:         center;
-    color:              var(--color-accent);
-    background:         var(--tag-master-bg);
-    border:             1px solid var(--color-accent);
+    background:         transparent;
     border-radius:      var(--radius-small);
     cursor:             pointer;
-    opacity:            0.55;
+    filter:             none;
+}
+
+/* "M" move toggle: level with the row's first line of inputs. */
+.vop-sheet .kf-move-btn {
+    left:               -22px;
+    top:                6px;
+    color:              rgba(0, 170, 221, 0.6);
+    border:             1px solid rgba(0, 170, 221, 0.35);
+}
+
+.vop-sheet .kf-move-btn:hover {
+    color:              var(--color-accent);
+    border-color:       var(--color-accent);
+}
+
+/* Lit while this keyframe is in move mode. */
+.vop-sheet .kf-move-btn.kf-on {
+    color:              #000;
+    background:         var(--color-accent);
+    border-color:       var(--color-accent);
+}
+
+/* "X" delete: the sheet's existing delete button, moved over to the gutter
+   by CSS only (its HTML and onclick are untouched). Red = destructive. */
+.vop-sheet .kf-del {
+    left:               -42px;
+    top:                6px;
+    color:              rgba(220, 60, 60, 0.65);
+    border:             1px solid rgba(220, 60, 60, 0.4);
+}
+
+.vop-sheet .kf-del:hover {
+    color:              #ff5050;
+    border-color:       #ff5050;
+}
+
+/* "+" insert: in the M column, centred on the gap below its row. */
+.vop-sheet .kf-insert-btn {
+    left:               -22px;
+    bottom:             -9px;
+    color:              rgba(0, 170, 221, 0.6);
+    border:             1px solid rgba(0, 170, 221, 0.35);
 }
 
 .vop-sheet .kf-insert-btn:hover {
-    opacity:            1;
+    color:              var(--color-accent);
+    border-color:       var(--color-accent);
+}
+
+/* MDS: each keyframe group ends in a divider line. Put the "+" just ABOVE
+   that line so it clearly belongs to the keyframe it copies (the one above). */
+.vop-sheet .mds-keyframe-group > .kf-insert-btn {
+    bottom:             13px;
 }
 
 /* No "+" under the last row: that is what the ADD button is for. */
 .kf-row:last-child > .kf-insert-btn {
-    display:        none;
+    display:            none;
 }
 
 /* The keyframe currently in move mode. scroll-margin keeps it clear

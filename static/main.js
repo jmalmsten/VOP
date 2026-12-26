@@ -1076,7 +1076,7 @@ function addMDSKeyframe() {
         </div>
         <hr class="section-divider">`;
     body.appendChild(row);
-    kfDecorateRow(row); // radio +  "+" button in the left gutter
+    kfDecorateRow(row); // btn +  "+" button in the left gutter
     reindexMDS();
 }
 
@@ -1183,7 +1183,7 @@ function addBRKKeyframe() {
     });
 
     document.getElementById('brk_sheet_body').appendChild(row);
-    kfDecorateRow(row); // radio + "+" button in the left gutter.
+    kfDecorateRow(row); // btn + "+" button in the left gutter.
     triggerSync();
 }
 
@@ -1243,7 +1243,7 @@ function addDREKeyframe() {
     });
     
     document.getElementById('dre_sheet_body').appendChild(row);
-    kfDecorateRow(row);    // radio + "+" button in the left gutter
+    kfDecorateRow(row);    // btn + "+" button in the left gutter
     triggerSync();
 }
 
@@ -1348,7 +1348,7 @@ function addSSSKeyframe() {
         <button class="del-btn" onclick="this.parentElement.remove(); reindexSSS(); saveJob();">X</button>
     `;
     body.appendChild(row);
-    kfDecorateRow(row);         // radio + "+" button in the left gutter
+    kfDecorateRow(row);         // buttons + "+" button in the left gutter
     reindexSSS();
 }
 
@@ -1443,13 +1443,13 @@ function updateHex(el, targetId) { document.getElementById(targetId).value = el.
     position (Timeline.__init__ in interpolator.py), which is why
     KF_FRAME_TRAVELS below matters.
 
-    RADIO + MOVE MODE
-      - Each keyframe gets a radio button in the left gutter.
-      - Ticking it highlights that keyframe and shows the fixed
+    BUTTONS + MOVE MODE
+      - Each keyframe gets a button button in the left gutter.
+      - clicking it highlights that keyframe and shows the fixed
         control bar (Up / Down / Done) at the bottom of the screen.
       - Only one keyframe can be in move mode at a time.
       - Up / Down arrow keys also move it. Enter (or Esc) ends it.
-      - Un-ticking the radio ends it too.
+      - Un-ticking the move button ends it too.
     ============================================================= */
     
 // FALSE (default): the FR (frame number) stays with its ROW. Moving a
@@ -1527,12 +1527,12 @@ function kfActive() {
 function kfSelect(row) {
     if (kfMoveRow && kfMoveRow !== row) {
         kfMoveRow.classList.remove('kf-moving');
-        const old = kfMoveRow.querySelector(':scope > .kf-move-radio');
-        if (old) old.checked = false;
+        const old = kfMoveRow.querySelector(':scope > .kf-move-btn');
+        if (old) old.classList.remove('kf-on');
     }
     kfMoveRow = row;
     row.classList.add('kf-moving');
-    row.querySelector(':scope > .kf-move-radio').checked = true;
+    row.querySelector(':scope > .kf-move-btn').classList.add('kf-on');
     document.body.classList.add('kf-move-active');   // shows the control bar
     kfUpdateBar();
     // Keep the moving row on screen as it travels (scroll-margin in the CSS
@@ -1544,8 +1544,8 @@ function kfSelect(row) {
 function kfExitMove() {
     if (kfMoveRow) {
         kfMoveRow.classList.remove('kf-moving');
-        const radio = kfMoveRow.querySelector(':scope > .kf-move-radio');
-        if (radio) radio.checked = false;
+        const btn = kfMoveRow.querySelector(':scope > .kf-move-btn');
+        if (btn) btn.classList.remove('kf-on');
     }
     kfMoveRow = null;
     document.body.classList.remove('kf-move-active');
@@ -1629,25 +1629,34 @@ function kfInsertAfter(row) {
     saveJob();
 }
 
-// Give a freshly built keyframe row its radio and its "+" button. Called at
-// the end of each add*Keyframe() function. Both are absolutely positioned in
-// the sheet's left gutter (see style.css), so no grid column changes.
-// tabindex -1 keeps them out of the Tab order: Tab still walks the data fields.
+// Give a freshly built keyframe row its "M" (move) toggle and its "+" button,
+// and restyle its existing delete button. Called at the end of each
+// add*Keyframe() function. All three sit in the sheet's left gutter and are
+// positioned by CSS only (see style.css), so no grid column changes.
+// tabindex -1 keeps ours out of the Tab order: Tab still walks the data fields.
 function kfDecorateRow(row) {
-    if (row.querySelector(':scope > .kf-ui')) return; // already done
+    if (row.querySelector(':scope > .kf-ui')) return;   // already done
     row.classList.add('kf-row');
 
-    const radio = document.createElement('input');
-    radio.type      = 'radio';               // Deliberately NO name/id: no native
-    radio.className = 'kf-ui kf-move-radio'; // grouping, and collectParams skips it
-    radio.tabIndex  = -1;
-    radio.title     = 'Move this keyframe (Up/down arrows, Enter to finish)';
-    radio.addEventListener('click', () => {
-        // A radio can't be un-ticked by the browser, so we do it: clicking
-        // the one that is already active turns move mode off.
+    // The row's existing X button (its HTML and onclick stay exactly as they
+    // were; only this class moves it into the gutter). All four sheets' delete
+    // handlers contain "remove()", which is how we recognise it.
+    const del = row.querySelector('button[onclick*="remove()"]');
+    if (del) del.classList.add('kf-del');
+
+    // "M" toggle. Deliberately a <button>, not an input: it has no id, so
+    // collectParams skips it, and it can be styled to match the dark GUI.
+    const mv = document.createElement('button');
+    mv.type        = 'button';
+    mv.className   = 'kf-ui kf-move-btn';
+    mv.tabIndex    = -1;
+    mv.textContent = 'M';
+    mv.title       = 'Move this keyframe (Up/Down arrows, Enter to finish)';
+    mv.addEventListener('click', () => {
+        // Clicking the one that is already active turns move mode off.
         if (kfMoveRow === row) kfExitMove();
         else                   kfSelect(row);
-        radio.blur();                           // keep arrow keys for the handler below.
+        mv.blur();   // a focused button would re-fire on Enter
     });
 
     const plus = document.createElement('button');
@@ -1658,7 +1667,7 @@ function kfDecorateRow(row) {
     plus.title          = 'Insert a keyframe below this one (copy of this one)';
     plus.addEventListener('click', () => kfInsertAfter(row));
 
-    row.appendChild(radio);
+    row.appendChild(mv);
     row.appendChild(plus);
 }
 
