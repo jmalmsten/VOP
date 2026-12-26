@@ -27,8 +27,11 @@ Description:            Standalone harness for a future .obj layer type.
 import argparse
 import math
 import os
+import select
 import sys
+import termios
 import time
+import tty
 
 # Same trick as the other tools/ scripts: make ../modules importable.
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -160,7 +163,7 @@ def build_line_data(verts, edges):
     out[:, :, 7] = corners[None, :, 0]          # end
     return out.tobytes()
 
-    # ---------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
 # 3. SHADERS
 # ---------------------------------------------------------------------------
 
@@ -212,19 +215,37 @@ void main() {
 }
 """
 
-# Filled faces. z_bias pushes the fill slightly AWAY from the camera so the
-# wire edges, which lie exactly on the faces, win the depth test instead of
-# z-fighting. (moderngl has no glPolygonOffset, so it is done here; adding
-# bias * w to clip z shifts the NDC depth by a constant `bias`.)
+# Filled faces (depth pass of the occlusion mode, and the matte).
 FILL_VERT = """
 #version 300 es
 in vec3 a_pos;
 uniform mat4 mvp;
-uniform float z_bias;
 void main() {
-    vec4 c = mvp * vec4(a_pos, 1.0);
-    c.z += z_bias * c.w;
-    gl_Position = c;
+    gl_Position = mvp * vec4(a_pos, 1.0);
+}
+"""
+
+# The fill is pushed slightly AWAY from the camera so the wire edges, which
+# lie exactly on the faces, win the depth test instead of z-fighting.
+# moderngl has no glPolygonOffset, so it is done by hand here, in two parts:
+#   slope bias  - proportional to how steeply the face tilts (fwidth(z) is
+#                 the depth change per pixel). A thick line's flanks sit
+#                 pixels away from the edge's centre line, so on a tilted
+#                 face they would otherwise land BEHIND the face and vanish.
+#   const bias  - a tiny flat offset on top, for faces seen head-on.
+# Writing gl_FragDepth turns off early depth rejection for this pass only;
+# the meshes are small, so that costs next to nothing.
+FILL_FRAG = """
+#version 300 es
+precision highp float;
+uniform vec3 u_color;
+uniform float u_slope_bias;     // multiplier on the face's depth slope
+uniform float u_const_bias;     // flat offset, in 0..1 window-depth units
+out vec4 f_color;
+void main() {
+    float z = gl_FragCoord.z;
+    gl_FragDepth = z + u_slope_bias * fwidth(z) + u_const_bias;
+    f_color = vec4(u_color, 1.0);
 }
 """
 
@@ -276,6 +297,8 @@ def make_context(args):
         os.environ["SDL_VIDEODRIVER"] = "kmsdrm"
     import pygame
     pygame.init()
+    # Same call and same place as the engine: no mouse pointer on the panel.
+    pygame.mouse.set_visible(False)
     pygame.display.gl_set_attribute(pygame.GL_CONTEXT_PROFILE_MASK,
                                     pygame.GL_CONTEXT_PROFILE_ES)
     pygame.display.gl_set_attribute(pygame.GL_CONTEXT_MAJOR_VERSION, 3)
@@ -316,7 +339,7 @@ class MeshRig:
         self.line_prog = ctx.program(vertex_shader=LINE_VERT,
                                      fragment_shader=FLAT_FRAG)
         self.fill_prog = ctx.program(vertex_shader=FILL_VERT,
-                                     fragment_shader=FLAT_FRAG)
+                                     fragment_shader=FILL_FRAG)
         self.blit_prog = ctx.program(vertex_shader=BLIT_VERT,
                                      fragment_shader=BLIT_FRAG)
 
@@ -363,7 +386,8 @@ class MeshRig:
             # imported mesh does not matter.
             ctx.enable_only(moderngl.NOTHING)
             self.fill_prog['mvp'].write(mvp)
-            self.fill_prog['z_bias'].value = 0.0
+            self.fill_prog['u_slope_bias'].value = 0.0
+            self.fill_prog['u_const_bias'].value = 0.0
             self.fill_prog['u_color'].write(fg_col)
             self.fill_vao.render(moderngl.TRIANGLES)
             return
@@ -381,7 +405,10 @@ class MeshRig:
             # moderngl's color_mask did not behave in my test, so this
             # avoids needing any special GL state.)
             self.fill_prog['mvp'].write(mvp)
-            self.fill_prog['z_bias'].value = float(z_bias)
+            # Half the line width, plus one pixel of margin, is how far
+            # a line's flank can sit from the edge's centre line.
+            self.fill_prog['u_slope_bias'].value = 0.5 * float(width_px) + 1.0
+            self.fill_prog['u_const_bias'].value = float(z_bias)
             self.fill_prog['u_color'].write(np.zeros(3, dtype='f4'))
             self.fill_vao.render(moderngl.TRIANGLES)
             # PASS 2: the edges, depth-tested against those faces.
@@ -409,7 +436,57 @@ class MeshRig:
         return np.flipud(img)        # GL rows start at the bottom
 
 # ---------------------------------------------------------------------------
-# 6. MAIN
+# 6. KEYBOARD (window keys AND the SSH terminal)
+# ---------------------------------------------------------------------------
+# SDL only sees keyboards plugged into the machine that owns the display. Run
+# this over SSH on a Pi with no keyboard and the keys land in the terminal
+# instead, so we read those too. Both sources are turned into the same names:
+# 'UP' 'DOWN' 'LEFT' 'RIGHT' 'ESC' or a single character.
+
+def parse_keys(text):
+    """Split raw terminal input into key names. Arrow keys arrive as the
+    3-character sequences ESC [ A..D (or ESC O A..D in some modes)."""
+    names = {'A': 'UP', 'B': 'DOWN', 'C': 'RIGHT', 'D': 'LEFT'}
+    keys, i = [], 0
+    while i < len(text):
+        if text[i] == '\x1b':
+            if i + 2 < len(text) and text[i + 1] in '[O' and text[i + 2] in names:
+                keys.append(names[text[i + 2]])
+                i += 3
+                continue
+            keys.append('ESC')
+        else:
+            keys.append(text[i])
+        i += 1
+    return keys
+
+
+class TermKeys:
+    """Context manager: puts the terminal in 'one key at a time, no echo'
+    mode and always puts it back, even after a crash. Does nothing when
+    stdin is not a terminal."""
+    def __enter__(self):
+        self.fd = sys.stdin.fileno()
+        self.old = None
+        if sys.stdin.isatty():
+            self.old = termios.tcgetattr(self.fd)
+            tty.setcbreak(self.fd)      # Ctrl-C still works in this mode
+        return self
+
+    def __exit__(self, *exc):
+        if self.old is not None:
+            termios.tcsetattr(self.fd, termios.TCSADRAIN, self.old)
+
+    def poll(self):
+        if self.old is None:
+            return []
+        out = []
+        while select.select([sys.stdin], [], [], 0)[0]:
+            out += parse_keys(os.read(self.fd, 64).decode('utf-8', 'ignore'))
+        return out
+
+# ---------------------------------------------------------------------------
+# 7. MAIN
 # ---------------------------------------------------------------------------
 
 def make_mvp(args, w, h, yaw):
@@ -445,8 +522,8 @@ def main():
     ap.add_argument('obj')
     ap.add_argument('--mode', choices=MODES, default='wire')
     ap.add_argument('--width', type=float, default=2.0, help='line width, px')
-    ap.add_argument('--bias', type=float, default=0.0005,
-                    help='occlusion depth bias (NDC units)')
+    ap.add_argument('--bias', type=float, default=0.00001,
+                    help='occlusion flat depth bias (0..1 window depth)')
     ap.add_argument('--res', default='1280x720', help='render size WxH')
     ap.add_argument('--zoom', type=int, default=1,
                     help='windowed only: window = res x zoom')
@@ -494,47 +571,62 @@ def main():
 
     # ---- interactive ----
     import pygame
+    # Window keys -> the shared key names.
+    pg_keys = {pygame.K_UP: 'UP', pygame.K_DOWN: 'DOWN',
+               pygame.K_LEFT: 'LEFT', pygame.K_RIGHT: 'RIGHT',
+               pygame.K_ESCAPE: 'ESC', pygame.K_SPACE: ' ',
+               pygame.K_q: 'q', pygame.K_1: '1', pygame.K_2: '2',
+               pygame.K_3: '3', pygame.K_4: '4'}
     mode_i = MODES.index(args.mode)
     width, bias = args.width, args.bias
     yaw, spinning = args.yaw, True
     last, frames, t_fps = time.time(), 0, time.time()
     running = True
-    while running:
-        for e in pygame.event.get():
-            if e.type == pygame.QUIT:
-                running = False
-            elif e.type == pygame.KEYDOWN:
-                if e.key in (pygame.K_ESCAPE, pygame.K_q):
+    with TermKeys() as term:
+        while running:
+            pressed = term.poll()
+            for e in pygame.event.get():
+                if e.type == pygame.QUIT:
                     running = False
-                elif e.key in (pygame.K_1, pygame.K_2, pygame.K_3, pygame.K_4):
-                    mode_i = e.key - pygame.K_1
-                elif e.key == pygame.K_UP:
+                elif e.type == pygame.KEYDOWN and e.key in pg_keys:
+                    pressed.append(pg_keys[e.key])
+
+            for k in pressed:
+                if k in ('ESC', 'q'):
+                    running = False
+                elif k in ('1', '2', '3', '4'):
+                    mode_i = int(k) - 1
+                elif k == 'UP':
                     width += 0.5
-                elif e.key == pygame.K_DOWN:
+                elif k == 'DOWN':
                     width = max(1.0, width - 0.5)
-                elif e.key == pygame.K_RIGHT:
+                elif k == 'RIGHT':
                     bias *= 2.0
-                elif e.key == pygame.K_LEFT:
+                elif k == 'LEFT':
                     bias /= 2.0
-                elif e.key == pygame.K_SPACE:
+                elif k == ' ':
                     spinning = not spinning
+                else:
+                    continue
+                print(f"{MODE_NAMES[MODES[mode_i]]} | width {width:.1f}px | "
+                      f"bias {bias:.7f}")
 
-        now = time.time()
-        if spinning:
-            yaw += args.spin * (now - last)
-        last = now
+            now = time.time()
+            if spinning:
+                yaw += args.spin * (now - last)
+            last = now
 
-        rig.render(MODES[mode_i], make_mvp(args, rw, rh, yaw), width, bias)
-        rig.show(win_w, win_h)
-        pygame.display.flip()
+            rig.render(MODES[mode_i], make_mvp(args, rw, rh, yaw), width, bias)
+            rig.show(win_w, win_h)
+            pygame.display.flip()
 
-        frames += 1
-        if now - t_fps >= 1.0:
-            msg = (f"{MODE_NAMES[MODES[mode_i]]} | width {width:.1f}px | "
-                   f"bias {bias:.5f} | {frames / (now - t_fps):.1f} fps")
-            pygame.display.set_caption(msg)
-            print(msg)
-            frames, t_fps = 0, now
+            frames += 1
+            if now - t_fps >= 1.0:
+                msg = (f"{MODE_NAMES[MODES[mode_i]]} | width {width:.1f}px | "
+                       f"bias {bias:.7f} | {frames / (now - t_fps):.1f} fps")
+                pygame.display.set_caption(msg)
+                print(msg)
+                frames, t_fps = 0, now
 
     pygame.quit()
 
