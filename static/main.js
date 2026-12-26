@@ -84,6 +84,7 @@ document.addEventListener('DOMContentLoaded', () => {
         // a one-way operation. Nuke Job already exists for the
         // "I want a clean slate" use case.
         modeSelect.addEventListener('change', function(e) {
+            kfExitMove(); // a keyframe in move mode belongs to the sheet we are
             currentMode = this.value;
             toggleSheetVisibility();
             saveJob();
@@ -320,13 +321,55 @@ async function applyTargetAR() {
  * preview only refreshes when the user explicitly asks for it via
  * the PROJ PROBE / CAM VIEW / COMP VIEW buttons.
  */
+
+// True only while the first-load rebuild is running. Guards savedJob so the
+// rebuild's temporary rows (created with default values, before the saved
+// values are filled in) can never be written to the server.
+let isHydrating = false;
+
 async function saveJob() {
+    if (isHydrating) return; // rebuild in progress: nothing real to save
     local_sync_ts = Date.now();
     await fetch('/save_job', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify(collectParams())
     });
+}
+
+/* LOOP LUT CHECKBOX AVAILABILITY
+ * The "Loop LUT" checkbox in the Execute panel only makes sense once a loop
+ * LUT has been built on the Calibration page. This asks the server whether
+ * one exists (/calibration_state carries loop_lut_meta after a successful
+ * build) and greys the checkbox out when it does not.
+ * 
+ * If there is no LUT but the box was ticked (a saved job on another machine,
+ * or the LUT file was removed), it is unticked and the job re-saved, so the
+ * saved job never claims a correction that will not be applied.
+ * 
+ * Called after the first-load hydration (the saved tick has just been
+ * restored by then) and after every LUT build finishes.
+ */
+async function refreshLoopLutControl(){
+    const box = document.getElementById('loop_lut_on');
+    if (!box) return;
+
+    let haveLut = false;
+    try {
+        const r  = await fetch('/calibration_state');
+        const st = await r.json();
+        haveLut  = !!(st && st.loop_lut_meta);
+    } catch (e) {
+        // Server unreachable: leave the box as it is. The next call
+        // (or the engine's own check) sorts it out.
+        return;
+    }
+
+    box.disabled = !haveLut;
+    if (!haveLut && box.checked){
+        box.checked = false;
+        saveJob();
+    }
 }
 
 /* Back-compat alias for triggerSync(). The codebase used to wire every
@@ -981,7 +1024,7 @@ function addMDSKeyframe() {
             <input type="color" id="mds_cg${idx}" value="${vals.cg}" onchange="updateHex(this, 'mds_cg${idx}_hex')">
             <input type="hidden" id="mds_cg${idx}_hex" value="${vals.cg}">
             <input type="number" step="0.1" id="mds_s${idx}" value="${vals.exp}">
-            <button class="del-btn" onclick="this.parentElement.parentElement.remove(); reindexMDS();">X</button>
+            <button class="del-btn" onclick="this.parentElement.parentElement.remove(); reindexMDS(); saveJob();">X</button>
         </div>
         <div class="sheet-row mds-smear-row">
             <div></div><div></div><div></div><div></div>
@@ -1033,6 +1076,7 @@ function addMDSKeyframe() {
         </div>
         <hr class="section-divider">`;
     body.appendChild(row);
+    kfDecorateRow(row); // btn +  "+" button in the left gutter
     reindexMDS();
 }
 
@@ -1139,6 +1183,7 @@ function addBRKKeyframe() {
     });
 
     document.getElementById('brk_sheet_body').appendChild(row);
+    kfDecorateRow(row); // btn + "+" button in the left gutter.
     triggerSync();
 }
 
@@ -1198,6 +1243,7 @@ function addDREKeyframe() {
     });
     
     document.getElementById('dre_sheet_body').appendChild(row);
+    kfDecorateRow(row);    // btn + "+" button in the left gutter
     triggerSync();
 }
 
@@ -1299,9 +1345,10 @@ function addSSSKeyframe() {
         <input type="number" step="0.1" id="sss_exp${idx}" value="${vals.exp}">
         <input type="number" step="0.1" id="sss_sd${idx}" value="${vals.sd}">
         <input type="number" step="0.1" id="sss_ph${idx}" value="${vals.ph}">
-        <button class="del-btn" onclick="this.parentElement.remove(); reindexSSS();">X</button>
+        <button class="del-btn" onclick="this.parentElement.remove(); reindexSSS(); saveJob();">X</button>
     `;
     body.appendChild(row);
+    kfDecorateRow(row);         // buttons + "+" button in the left gutter
     reindexSSS();
 }
 
@@ -1374,6 +1421,274 @@ function reindexSSS() {
 }
 
 function updateHex(el, targetId) { document.getElementById(targetId).value = el.value; triggerSync(); }
+
+/* ============================================================
+   KEYFRAME MOVE MODE  +  "+" INSERT BUTTONS   (all four sheets)
+   ------------------------------------------------------------
+   HOW A MOVE WORKS - the one idea everything below hangs on:
+
+   We NEVER move DOM rows around. We SWAP THE VALUES between
+   two neighbouring rows and leave the rows themselves where 
+   they are. Reasons:
+     1. On page load the sheet is rebuilt from current_job.json
+        in ascending ID order (SSS_f1, SSS_f2, ...). Row order
+        is not saved anywhere, so physically moved rows would
+        snap back to ID order on the next refresh. Swapped
+        VALUES are saved (collectParams reads them by ID), so
+        the new order survives a refresh for free.
+     2. The # column, the delete buttons and every ID stay
+        exactly where they were, so the sheet still reads
+        1, 2, 3 top to bottom after any number of moves.
+    The engine sorts keyframes by their FR number, never by row
+    position (Timeline.__init__ in interpolator.py), which is why
+    KF_FRAME_TRAVELS below matters.
+
+    BUTTONS + MOVE MODE
+      - Each keyframe gets a button button in the left gutter.
+      - clicking it highlights that keyframe and shows the fixed
+        control bar (Up / Down / Done) at the bottom of the screen.
+      - Only one keyframe can be in move mode at a time.
+      - Up / Down arrow keys also move it. Enter (or Esc) ends it.
+      - Un-ticking the move button ends it too.
+    ============================================================= */
+    
+// FALSE (default): the FR (frame number) stays with its ROW. Moving a
+//   keyframe re-times your poses - pose C moves up to where pose B was,
+//   and FR still reads 10, 20, 30 top to bottom.
+// TRUE: FR travels with the keyframe. Rows are then just re-listed, the
+//   render does not change at all (the engine sorts by FR anyway) and the
+//   FR column can end up out of order.
+const KF_FRAME_TRAVELS = false;
+
+// Per-sheet lookup. rowSel finds one keyframe (MDS: the whole group of
+// master + START + STOP sub-rows); frameId recognises that row's FR input;
+// add is that sheet's own "append a keyframe" function.
+const KF_SHEETS = {
+    SSS: { rowSel: '.sss-master-row',     frameId: /^sss_f\d+$/, add: () => addSSSKeyframe() },
+    MDS: { rowSel: '.mds-keyframe-group', frameId: /^mds_f\d+$/, add: () => addMDSKeyframe() },
+    BRK: { rowSel: '.brk-keyframe-row',   frameId: /^brk_f\d+$/, add: () => addBRKKeyframe() },
+    DRE: { rowSel: '.dre-keyframe-row',   frameId: /^dre_f\d+$/, add: () => addDREKeyframe() }
+};
+
+let kfMoveRow = null;   // the keyframe row currently in the move mode (null = off)
+
+//Keyframe rows of the sheet that is showing, top to bottom.
+function kfRows() {
+    return Array.from(document.querySelectorAll(KF_SHEETS[currentMode].rowSel));
+}
+
+// Every data field of one keyframe, in DOM order. The same template builds
+// every row, so field N of one row is the same kind of field as field N of
+// any other row. Our own radio/button carry .kf-ui and are skipped.
+function kfFields(row) {
+    return Array.from(row.querySelectorAll('input, select'))
+                .filter(el => !el.classList.contains('kf-ui'));
+}
+
+// The FR (frame number) input of one keyframe row.
+function kfFrameField(row) {
+    return kfFields(row).find(el => KF_SHEETS[currentMode].frameId.test(el.id));
+}
+
+// Snapshot of a row's values (checkboxes give true/false, the rest text).
+function kfRead(row) {
+    return kfFields(row).map(el => (el.type === 'checkbox') ? el.checked : el.value);
+}
+
+// Write a snapshot back into a row. includeFrame=false leaves the row's own
+// FR untouched. Returns false (and writes nothing) if the shapes differ.
+function kfWrite(row, vals, includeFrame) {
+    const fields = kfFields(row);
+    if (fields.length !== vals.length) {
+        console.error('[VOP UI] keyframe rows differ in shape, refusing to copy');
+        return false;
+    }
+    const frame = kfFrameField(row);
+    fields.forEach((el, n) => {
+        if (el === frame && !includeFrame) return;
+        if (el.type === 'checkbox') el.checked = vals[n];
+        else                        el.value = vals[n];
+    });
+    return true;
+}
+
+// The keyframe in move mode, or null. Also quietly ends move mode if the row
+// was deleted (X button) or hidden (mode switch) behind our back.
+function kfActive() {
+    if (!kfMoveRow) return null;
+    if (!kfMoveRow.isConnected || kfMoveRow.offsetParent === null) {
+        kfExitMove();
+        return null;
+    }
+    return kfMoveRow;
+}
+
+// Start (or switch) move mode on one row.
+function kfSelect(row) {
+    if (kfMoveRow && kfMoveRow !== row) {
+        kfMoveRow.classList.remove('kf-moving');
+        const old = kfMoveRow.querySelector(':scope > .kf-move-btn');
+        if (old) old.classList.remove('kf-on');
+    }
+    kfMoveRow = row;
+    row.classList.add('kf-moving');
+    row.querySelector(':scope > .kf-move-btn').classList.add('kf-on');
+    document.body.classList.add('kf-move-active');   // shows the control bar
+    kfUpdateBar();
+    // Keep the moving row on screen as it travels (scroll-margin in the CSS
+    //keeps it clear of the control bar).
+    row.scrollIntoView({ block: 'nearest' });
+}
+
+// End move mode. This is also the "commit": every step was already saved.
+function kfExitMove() {
+    if (kfMoveRow) {
+        kfMoveRow.classList.remove('kf-moving');
+        const btn = kfMoveRow.querySelector(':scope > .kf-move-btn');
+        if (btn) btn.classList.remove('kf-on');
+    }
+    kfMoveRow = null;
+    document.body.classList.remove('kf-move-active');
+}
+
+// Refresh the "KEYFRAME 3 / 5" label and grey out Up/Down at the ends.
+function kfUpdateBar() {
+    const rows  = kfRows();
+    const i     = rows.indexOf(kfMoveRow);
+    const label = document.getElementById('kf_move_label');
+    const up    = document.getElementById('kf_move_up');
+    const down  = document.getElementById('kf_move_down');
+    if (label) label.textContent = 'Keyframe ' + (i + 1) +  ' / ' + rows.length;
+    if(up)     up.disabled       = (i <= 0);
+    if(down)   down.disabled     = (i <  0 || i >= rows.length -1);
+}
+
+// Move the selected keyframe one step. dir = -1 (up) or +1 (down)
+function kfMoveSelected(dir) {
+    const row = kfActive();
+    if (!row) return;
+    const rows = kfRows();
+    const i    = rows.indexOf(row);
+    const j    = i + dir;
+    if (i < 0 || j < 0 || j >= rows.length) return;   // already at the end
+
+    // Swap the values of the two rows (see the banner above).
+    const a = kfRead(rows[i]);
+    const b = kfRead(rows[j]);
+    kfWrite(rows[i], b, KF_FRAME_TRAVELS);
+    kfWrite(rows[j], a, KF_FRAME_TRAVELS);
+
+    // The keyframe now lives one slot over, so the highlight follows it.
+    kfSelect(rows[j]);
+    saveJob();
+}
+
+// "+" button: insert a new keyframe directly BELOW 'row'.
+//   - The new keyframe is a copy of the one above it (as the ADD button does).
+//   - Its FR is the FR above + 1. rows below keep their own FR; only
+//     if the new FR would collide with (or pass) the next row does that row,
+//     and any after it, get bumped by the least amount needed.
+//   - SSS/MDS: GATE is left blank, same as their ADD buttons, so a copied
+//     anchor can't reset the playhead.
+function kfInsertAfter(row) {
+    kfExitMove();   //selection is by slot; the shifting below would confuse it
+    if (kfRows().indexOf(row) < 0) return;   //not a row of the visible sheet
+
+    // 1. Make room. The sheet's own ADD function appends one row at the END
+    //    with the next free ID, so row order and ID order stay in step.
+    KF_SHEETS[currentMode].add();
+    const rows = kfRows();
+    const k    = rows.indexOf(row);
+
+    // 2. Shift every row below k down one slot, bottom first so nothing is
+    //    overwritten before it has been copied. FR travels here: the existing
+    //    keyframes must keep their own timing.
+    for (let j = rows.length - 1; j > k + 1; j--) {
+        kfWrite(rows[j], kfRead(rows[j - 1]), true);
+    }
+
+    // 3. The freed slot below k becomes a copy of row k.
+    kfWrite(rows[k + 1], kfRead(rows[k]), true);
+
+    // 4. FR for the new row, then ripple down only where needed.
+    let prev = (parseInt(kfFrameField(rows[k]).value, 10) || 0) + 1;
+    kfFrameField(rows[k + 1]).value = prev;
+    for (let j = k + 2; j < rows.length; j++) {
+        const ff  = kfFrameField(rows[j]);
+        const cur = parseInt(ff.value, 10);
+        if (!isNaN(cur) && cur > prev) break;   // clear of it: stop here
+        prev = prev + 1;
+        ff.value = prev;
+    }
+
+    // 5. SSS/MDS: blank GATE on the new row (BRK keeps its own default of 1).
+    if (currentMode === 'SSS' || currentMode === 'MDS') {
+        kfFields(rows[k + 1]).forEach(el => { if (/_gate\d+$/.test(el.id)) el.value = ''; });
+    }
+
+    saveJob();
+}
+
+// Give a freshly built keyframe row its "M" (move) toggle and its "+" button,
+// and restyle its existing delete button. Called at the end of each
+// add*Keyframe() function. All three sit in the sheet's left gutter and are
+// positioned by CSS only (see style.css), so no grid column changes.
+// tabindex -1 keeps ours out of the Tab order: Tab still walks the data fields.
+function kfDecorateRow(row) {
+    if (row.querySelector(':scope > .kf-ui')) return;   // already done
+    row.classList.add('kf-row');
+
+    // The row's existing X button (its HTML and onclick stay exactly as they
+    // were; only this class moves it into the gutter). All four sheets' delete
+    // handlers contain "remove()", which is how we recognise it.
+    const del = row.querySelector('button[onclick*="remove()"]');
+    if (del) del.classList.add('kf-del');
+
+    // "M" toggle. Deliberately a <button>, not an input: it has no id, so
+    // collectParams skips it, and it can be styled to match the dark GUI.
+    const mv = document.createElement('button');
+    mv.type        = 'button';
+    mv.className   = 'kf-ui kf-move-btn';
+    mv.tabIndex    = -1;
+    mv.textContent = 'M';
+    mv.title       = 'Move this keyframe (Up/Down arrows, Enter to finish)';
+    mv.addEventListener('click', () => {
+        // Clicking the one that is already active turns move mode off.
+        if (kfMoveRow === row) kfExitMove();
+        else                   kfSelect(row);
+        mv.blur();   // a focused button would re-fire on Enter
+    });
+
+    const plus = document.createElement('button');
+    plus.type           = 'button';
+    plus.className      = 'kf-ui kf-insert-btn';
+    plus.tabIndex       = -1;
+    plus.textContent    = '+';
+    plus.title          = 'Insert a keyframe below this one (copy of this one)';
+    plus.addEventListener('click', () => kfInsertAfter(row));
+
+    row.appendChild(mv);
+    row.appendChild(plus);
+}
+
+// Keyboard, only while a keyframe is in move mode. Registered in the CAPTURE
+// phase on window so it runs BEFORE the Up/Down field-navigation handler
+// further down this file (which would otherwise hop focus between fields).
+window.addEventListener('keydown', function (e) {
+    if (!kfActive()) return;
+    // Leave Ctrl/Alt/Meta/Shift combos alone (Ctrl+Up/Down steps number fields).
+    if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+
+    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+        e.preventDefault();
+        e.stopPropagation();
+        kfMoveSelected(e.key === 'ArrowUp' ? -1 : 1);
+    } else if (e.key === 'Enter' || e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        kfExitMove();
+    }
+}, true);
 
 // ---------------------------------------------------------------------------
 // Per-gate frame readouts (####/#### current/total in each mag box title).
@@ -1449,6 +1764,16 @@ setInterval(async () => {
             let maxMDS = 0;
             let maxSSS = 0;
 
+            // Collect the exact keyframe IDs present in the saved job, per sheet.
+            // A regex (not startsWith) so fields like 'sss_fade3' can't count as rows.
+            const savedIds = { mds: new Set(), sss: new Set(), brk: new Set(), dre: new Set() };
+            for (const key of Object.keys(st.params)) {
+                const m = /^(mds|sss|brk|dre)_f(\d+)$/.exec(key);
+                if (m) savedIds[m[1]].add(parseInt(m[2], 10));
+            }
+            let maxDRE = savedIds.dre.size ? Math.max(...savedIds.dre) : 0;
+            isHydrating = true; // block saves until the end of step 4.
+
             // 1. Scan the imported parameters to find the highest keyframe index.
             //
             // NOTE: DRE is missing from this scan - pre-existing bug,
@@ -1483,12 +1808,38 @@ setInterval(async () => {
             sssMasterCount = 0;
             brkMasterCount = 0;
 
+            brkMasterCount = 0;
+            // DRE rows get the same treatment as the other sheets: clear the old
+            // rows, then rebuild belows, Without this dreBody is undefined, the
+            // rebuild throws, and the page keeps resetting itself every second)
+            const dreBody = document.getElementById('dre_sheet_body');
+            if (dreBody) dreBody.innerHTML = '';
+            dreMasterCount = 0;
+
             // 3. Dynamically build the exact number of empty HTML rows needed
             for (let i = 0; i < maxMDS; i++) addMDSKeyframe();
             for (let i = 0; i < maxSSS; i++) addSSSKeyframe();
             if (brkBody) {
                 for (let i = 0; i < maxBRK; i++) addBRKKeyframe();
             }
+            if (dreBody) {
+                for (let i = 0; i < maxDRE; i++) addDREKeyframe();
+            }
+
+            // Remove the filler rows the 1..max loops created for IDs that were
+            //deleted earlier. This is what stops the phantom keyframes.
+            const dropFillers = (rowSel, idPrefix, wanted) => {
+                document.querySelectorAll(rowSel).forEach(row => {
+                    const inp = row.querySelector(`input[id^="${idPrefix}"]`);
+                    const n = inp ? parseInt(inp.id.replace(idPrefix, ''), 10) : NaN;
+                    if (!wanted.has(n)) (row.closest('.mds-keyframe-group') || row).remove();
+                });
+            };
+            dropFillers('.mds-master-row',   'mds_f', savedIds.mds);
+            dropFillers('.sss-master-row',   'sss_f', savedIds.sss);
+            dropFillers('.brk-keyframe-row', 'brk_f', savedIds.brk);
+            dropFillers('.dre-keyframe-row', 'dre_f', savedIds.dre);
+            reindexMDS(); reindexSSS(); // fix the visible row numbers.
 
             // 4. Now that the input fields exist, hydrate them with the saved values
             for (const [k, v] of Object.entries(st.params)) {
@@ -1510,6 +1861,8 @@ setInterval(async () => {
                     }
                 }
             }
+            
+            isHydrating = false; // rebuild finished, saves are allowed again.
 
             // Read the mode that was just injected from the server parameters
             const loadedMode = document.getElementById('smear_mode');
@@ -1537,6 +1890,8 @@ setInterval(async () => {
             if (typeof setADM === 'function') {
                 setADM(st.params.adm_enabled === true || st.params.adm_enabled === 'true');
             }
+
+            refreshLoopLutControl();
 
             document.getElementById('probe_img').src = '/static/probe_live.jpg?t=' + Date.now();
             isFirstLoad = false;
@@ -1634,6 +1989,7 @@ setInterval(async () => {
         }
     } catch(e) {
         console.error("Poll Error:", e);
+        isHydrating = false;
         // fetch() (or the JSON parse) threw, meaning the Pi's web server
         // did not answer this tick - so mark the indicator OFFLINE. This
         // is the fix for the "always ONLINE" bug: previously the catch
@@ -2319,7 +2675,7 @@ const calibration = {
     // Different from the global isEngineRunning (which fires for ANY
     // engine task, including Main page jobs) - we only want to react
     // to completions of tasks we initiated.
-    taskInFlight: null,  // null | 'single' | 'acb' | 'acb_black_followup'
+    taskInFlight: null,  // null | 'single' | 'acb' | 'acb_black_followup' | 'wb' | 'lut'
 
     // When the user clicks ACB with "Include black level" checked, we
     // need to remember to fire the follow-up task. Captured at task
@@ -2344,6 +2700,14 @@ const calibration = {
         // others so the HTML stays JS-free.
         const wbBtn = document.getElementById('cal_wb_btn')
         if (wbBtn) wbBtn.addEventListener('click', () => this.runWhiteBalance());
+        
+        // Loop Linearisation LUT: build button + .cube download. The download
+        // is a plain navigation; the route answers with Content-Disposition:
+        // attachment so the browser saves the file instead of leaving the page.
+        const lutBtn = document.getElementById('cal_lut_btn');
+        const lutDlBtn = document.getElementById('cal_lut_download_btn');
+        if (lutBtn) lutBtn.addEventListener('click', () => this.runLoopLut());
+        if (lutDlBtn) lutDlBtn.addEventListener('click', () => { window.location.href = '/loop_lut.cube';});
 
         // Initial population of the Current Calibration readout panel.
         // If the engine has been running and writing to calibration.json,
@@ -2366,7 +2730,7 @@ const calibration = {
         // A measurement is starting whenever we disable the buttons. It uses
         // the camera, so release the framing feed first (single-owner sensor).
         if (!enabled && typeof framing !== 'undefined') framing.stopFeed();
-        ['cal_single_btn', 'cal_acb_btn', 'cal_wb_btn'].forEach(id => {
+               ['cal_single_btn', 'cal_acb_btn', 'cal_wb_btn', 'cal_lut_btn'].forEach(id => {
             const el = document.getElementById(id);
             if (el) el.disabled = !enabled;
         })
@@ -2568,6 +2932,55 @@ const calibration = {
         }
     },
 
+    // The LUT section has its own status line, like WB.
+    setLutStatus(text) {
+        const el = document.getElementById('cal_lut_status_text');
+        if (el) el.innerText = text;
+    },
+
+    async runLoopLut() {
+        // Kick off the loop-linearisation measurement. Gain / WB /resolution
+        // come from the Main page's hardware constants like every other
+        // calibration task; T_peak is read by the engine from calibration.json.
+        const target    = parseFloat(document.getElementById('cal_lut_target').value);
+        const passes    = parseInt(document.getElementById('cal_lut_passes').value);
+        const maxExp    = parseFloat(document.getElementById('cal_lut_max_exp').value);
+        if (isNaN(target) || isNaN(passes) || isNaN(maxExp) ||
+            target <= 0 || passes < 1 || maxExp <= 0) {
+            this.setLutStatus('Bad LUT parameters');
+            return;
+        }
+        // The LUT is anchored to T_peak white; without ACB there is nothing to
+        // anchor to. The engine checks too, this just saves a round trip.
+        if (this.lastTPeak == null || this.lastTPeak <= 0) {
+            this.setLutStatus('Run ACB first (no T_peak stored)');
+            return;
+        }
+
+        this.taskInFlight = 'lut';
+        this.setButtonsEnabled(false);
+        this.setLutStatus('Measuring (LUT)... progress in the status bar');
+
+        const payload = {
+            target_dl: target,
+            max_passes: passes,
+            max_exposure_s: maxExp,
+            ...this.getCurrentHardwareParams(),
+        };
+
+        try {
+            await fetch('/build_loop_lut', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify(payload),
+            });
+        } catch (e) {
+            this.setLutStatus('Network error');
+            this.taskInFlight = null;
+            this.setButtonsEnabled(true);
+        }
+    },
+
     // ----------------------------------------------------------------
     // Completion handler (called from /status polling loop)
     // ----------------------------------------------------------------
@@ -2621,6 +3034,17 @@ const calibration = {
             this.setWbStatus('Ready');
         }
 
+        // LUT build finished (or was refused): say which. A refusal leaves its
+        // reason in loop_lut_status so the user sees WHY nothing changed.
+        if (completedTask === 'lut') {
+            const ls = this.lastState && this.lastState.loop_lut_status;
+            this.setLutStatus(ls && !ls.ok ? ls.message : 'Ready');
+            
+            // A first successful build is what un-greys the Execute panel's
+            // Loop LUT checkbox.
+            refreshLoopLutControl();
+        }
+
         // Normal completion (no follow-up pending).
         this.setStatus('Ready');
         this.setButtonsEnabled(true);
@@ -2637,6 +3061,8 @@ const calibration = {
         try {
             const r = await fetch('/calibration_state');
             const state = await r.json();
+
+            this.lastState = state; // onEngineComplete reads loop_lut_status from here
 
             // Capture T_peak for use by the black-floor follow-up.
             this.lastTPeak = (typeof state.t_peak === 'number') ? state.t_peak : null;
@@ -2720,6 +3146,36 @@ const calibration = {
                 } else {
                     wbPassEl.innerText = '--';
                 }
+            }
+            // Loop LUT readout. loop_lut_meta is the last SUCCESSFUL build (a
+            // refused run leaves it alone), so this always describes the LUT
+            // the Download button will serve.
+            const lm            = state.loop_lut_meta;
+            const lutResEl      = document.getElementById('cal_lut_readout_result');
+            const lutDevEl      = document.getElementById('cal_lut_readout_dev');
+            const lutWhiteEl    = document.getElementById('cal_lut_readout_white');
+            const lutChecksEl   = document.getElementById('cal_lut_readout_checks');
+            const lutBuiltEl    = document.getElementById('cal_lut_readout_built');
+            if (lutResEl) lutResEl.classList.remove('cal-wb-readout-pass', 'cal-wb-readout-fail');
+            if (lm && lutResEl) {
+                // "Converged" = verified within the target. "stalled" is not a
+                // failure so much as the 8-bit limit;  it is shown plainly with
+                // the number so the user can judge.
+                lutResEl.innerText = lm.converged ? 'CONVERGED' : ('NOT CONVERGED (' + lm.reason + ')');
+                lutResEl.classList.add(lm.converged ? 'cal-wb-readout-pass' :  'cal-wb-readout-fail');
+                lutDevEl.innerText = lm.raw_deviation.toFixed(2) + ' -> ' + lm.final_deviation.toFixed(2) + 
+                    ' (' + lm.passes + ' pass' + (lm.passes === 1 ? '' : 'es') +
+                    '; worst: code ' + lm.worst_code + ' ' + lm.worst_channel + ')';
+                lutWhiteEl.innerText = lm.white.map(v => v.toFixed(3)).join(' / ');
+                lutChecksEl.innerText = 'reciprocity ' + (lm.reciprocity_max * 100).toFixed(1) + '%, drift ' +
+                    (lm.drift_max * 100).toFixed(1) + '%, '+ lm.floor_limited_steps + ' dim steps at max exposure';
+                lutBuiltEl.innerText = lm.built + ' (T_peak ' + lm.t_peak.toFixed(3) + ' s)';
+            } else if (lutResEl) {
+                lutResEl.innerText      = '--';
+                lutDevEl.innerText      = '--';
+                lutWhiteEl.innerText    = '--';
+                lutChecksEl.innerText   = '--';
+                lutBuiltEl.innerText    = '--';
             }
         } catch (e) {
             // Silent fail - the readout staying at "--" is the

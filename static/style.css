@@ -1989,6 +1989,152 @@ body.ssc-on.ssc-custom .ssc-custom-row {
     margin-top:         10px;
 }
 
+/* ============================================================
+   KEYFRAME MOVE MODE, "+" INSERT AND DELETE BUTTONS
+   Built by kfDecorateRow() in main.js. All three small buttons
+   live in a 46px gutter to the LEFT of the sheet and are
+   absolutely positioned, so none of the grid-template-columns
+   above change. Gutter layout, left to right:
+        [X delete]  [M move / + insert]
+   ============================================================ */
+
+/* The gutter. Header rows sit inside .vop-sheet too, so they shift
+   with the data rows and the columns stay lined up. */
+.vop-sheet {
+    padding-left:       46px;
+}
+
+/* Each keyframe row (MDS: the whole master+START+STOP group) is the
+   positioning parent for its own gutter buttons. */
+.kf-row {
+    position:           relative;
+}
+
+/* Shared look of the three gutter buttons: small, outlined, dim until
+   hovered, so they don't shout over the sheet. */
+.vop-sheet .kf-move-btn,
+.vop-sheet .kf-insert-btn,
+.vop-sheet .kf-del {
+    position:           absolute;
+    box-sizing:         border-box;
+    width:              14px;
+    height:             14px;
+    margin:             0;
+    padding:            0;
+    font-family:        sans-serif;
+    font-size:          10px;
+    font-weight:        bold;
+    line-height:        12px;
+    text-align:         center;
+    background:         transparent;
+    border-radius:      var(--radius-small);
+    cursor:             pointer;
+    filter:             none;
+}
+
+/* "M" move toggle: level with the row's first line of inputs. */
+.vop-sheet .kf-move-btn {
+    left:               -22px;
+    top:                6px;
+    color:              rgba(0, 170, 221, 0.6);
+    border:             1px solid rgba(0, 170, 221, 0.35);
+}
+
+.vop-sheet .kf-move-btn:hover {
+    color:              var(--color-accent);
+    border-color:       var(--color-accent);
+}
+
+/* Lit while this keyframe is in move mode. */
+.vop-sheet .kf-move-btn.kf-on {
+    color:              #000;
+    background:         var(--color-accent);
+    border-color:       var(--color-accent);
+}
+
+/* "X" delete: the sheet's existing delete button, moved over to the gutter
+   by CSS only (its HTML and onclick are untouched). Red = destructive. */
+.vop-sheet .kf-del {
+    left:               -42px;
+    top:                6px;
+    color:              rgba(220, 60, 60, 0.65);
+    border:             1px solid rgba(220, 60, 60, 0.4);
+}
+
+.vop-sheet .kf-del:hover {
+    color:              #ff5050;
+    border-color:       #ff5050;
+}
+
+/* "+" insert: in the M column, centred on the gap below its row. */
+.vop-sheet .kf-insert-btn {
+    left:               -22px;
+    bottom:             -9px;
+    color:              rgba(0, 170, 221, 0.6);
+    border:             1px solid rgba(0, 170, 221, 0.35);
+}
+
+.vop-sheet .kf-insert-btn:hover {
+    color:              var(--color-accent);
+    border-color:       var(--color-accent);
+}
+
+/* MDS: each keyframe group ends in a divider line. Put the "+" just ABOVE
+   that line so it clearly belongs to the keyframe it copies (the one above). */
+.vop-sheet .mds-keyframe-group > .kf-insert-btn {
+    bottom:             13px;
+}
+
+/* No "+" under the last row: that is what the ADD button is for. */
+.kf-row:last-child > .kf-insert-btn {
+    display:            none;
+}
+
+/* The keyframe currently in move mode. scroll-margin keeps it clear
+   of the fixed bar when scrollIntoView() follows it. */
+.kf-row.kf-moving {
+    background:              rgba(0, 170, 221, 0.14); /* --color-accent at low alpha */
+    box-shadow:             0 0 0 2px var(--color-accent);
+    border-radius:          3px;
+    scroll-margin-top:      70px;
+    scroll-margin-bottom:   90px;
+}
+
+/* Fixed control bar: same spot on screen no matter where the row goes. */
+.kf-move-bar {
+    display:            none;
+    position:           fixed;
+    bottom:             20px;
+    left:               50%;
+    transform:          translateX(-50%);
+    z-index:            1000;
+    align-items:        center;
+    gap:                10px;
+    padding:            8px 14px;
+    background:         var(--bg-input-field);
+    border:             1px solid var(--color-accent);
+    border-radius:      var(--radius-small);
+    box-shadow:         0 4px 16px rgba(0, 0, 0, 0.7);
+}
+
+body.kf-move-active .kf-move-bar {
+    display:            flex;
+}
+
+.kf-move-label {
+    min-width:          110px;
+    text-align:         center;
+    font-size:          0.8em;
+    font-weight:        bold;
+    text-transform:     uppercase;
+    color:              var(--color-accent);    
+}
+
+.kf-move-bar .mini-btn:disabled {
+    opacity:        0.3;
+    cursor:         default;
+}
+
 /* ##################### The Cheat Sheet Styling ##################### */
 
 .cs-grid {
@@ -2334,4 +2480,11 @@ body.brk-mode .brk-probe-controls {
     .mags-row .sweep-row {
         margin-top:     10px;
     }
+}
+
+/* Loop linearisation LUT param row - three small fields side by side. */
+.cal-lut-params {
+    display:                grid;
+    grid-template-columns:  repeat(3, 1fr);
+    gap:                    0.5rem;
 }

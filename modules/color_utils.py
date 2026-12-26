@@ -908,6 +908,12 @@ def measure_centre_brightness(buffer_file, static_dir, patch_fraction=0.05,
         'mean': 1.0,
         'per_channel_max': 1.0,
         'channel_maxes': (1.0, 1.0, 1.0),
+        # 'ok' tells callers whether this is a real measurement. The values
+        # above are deliberately "bright" sentinels for ACB's sake, which
+        # means a failed capture looks like a clipped white. A routine that
+        # needs real numbers (the loop LUT) must check this flag instead.
+        'ok': False,
+        'channel_means': (1.0, 1.0, 1.0),
     }
 
     if not os.path.exists(buffer_file):
@@ -974,6 +980,15 @@ def measure_centre_brightness(buffer_file, static_dir, patch_fraction=0.05,
         b_max = float(np.percentile(patch[:, :, 2], 99)) / 65535.0
         per_channel_max = max(r_max, g_max, b_max)
 
+        # Per-channel MEAN of the patch, for the loop-LUT measurement.
+        # The 99th percentile above is a clipping guard and reads a few
+        # noise-sigmas high on a flat field; a LUT needs the actual level
+        # the screen produced, and the mean over the whole patch is the
+        # lowest-noise estimate of that.
+        r_mean = float(patch[:, :, 0].mean()) / 65535.0
+        g_mean = float(patch[:, :, 1].mean()) / 65535.0
+        b_mean = float(patch[:, :, 2].mean()) / 65535.0
+
         # --- PREVIEW GENERATION ---
         # Convert to 8-bit BGR for the JPG write. Same shape /
         # bit-depth conversion measure_noise_floor uses.
@@ -992,6 +1007,8 @@ def measure_centre_brightness(buffer_file, static_dir, patch_fraction=0.05,
                 'mean': mean_brightness,
                 'per_channel_max': per_channel_max,
                 'channel_maxes': (r_max, g_max, b_max),
+                'channel_means': (r_mean, g_mean, b_mean),
+                'ok': True,
             }
         return mean_brightness
 
