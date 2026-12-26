@@ -1417,6 +1417,245 @@ function reindexSSS() {
 
 function updateHex(el, targetId) { document.getElementById(targetId).value = el.value; triggerSync(); }
 
+/* ============================================================
+   KEYFRAME MOVE MODE  +  "+" INSERT BUTTONS   (all four sheets)
+   ------------------------------------------------------------
+   HOW A MOVE WORKS - the one idea everything below hangs on:
+
+   We NEVER move DOM rows around. We SWAP THE VALUES between
+   two neighbouring rows and leave the rows themselves where 
+   they are. Reasons:
+     1. On page load the sheet is rebuilt from current_job.json
+        in ascending ID order (SSS_f1, SSS_f2, ...). Row order
+        is not saved anywhere, so physically moved rows would
+        snap back to ID order on the next refresh. Swapped
+        VALUES are saved (collectParams reads them by ID), so
+        the new order survives a refresh for free.
+     2. The # column, the delete buttons and every ID stay
+        exactly where they were, so the sheet still reads
+        1, 2, 3 top to bottom after any number of moves.
+    The engine sorts keyframes by their FR number, never by row
+    position (Timeline.__init__ in interpolator.py), which is why
+    KF_FRAME_TRAVELS below matters.
+
+    RADIO + MOVE MODE
+      - Each keyframe gets a radio button in the left gutter.
+      - Ticking it highlights that keyframe and shows the fixed
+        control bar (Up / Down / Done) at the bottom of the screen.
+      - Only one keyframe can be in move mode at a time.
+      - Up / Down arrow keys also move it. Enter (or Esc) ends it.
+      - Un-ticking the radio ends it too.
+    ============================================================= */
+    
+// FALSE (default): the FR (frame number) stays with its ROW. Moving a
+//   keyframe re-times your poses - pose C moves up to where pose B was,
+//   and FR still reads 10, 20, 30 top to bottom.
+// TRUE: FR travels with the keyframe. Rows are then just re-listed, the
+//   render does not change at all (the engine sorts by FR anyway) and the
+//   FR column can end up out of order.
+const KF_FRAME_TRAVELS = false;
+
+// Per-sheet lookup. rowSel finds one keyframe (MDS: the whole group of
+// master + START + STOP sub-rows); frameId recognises that rows's FR input;
+// add is that sheet's own "append a keyframe" function.
+const KF_SHEETS = {
+    SSS: { rowSel: '.sss-master-row',     frameId: /^sss_f\d+$/, add: () => addSSSKeyframe() },
+    MDS: { rowSel: '.mds-keyframe-group', frameId: /^mds_f\d+$/, add: () => addMDSKeyframe() },
+    BRK: { rowSel: '.brk-keyframe-row',   frameId: /^brk_f\d+$/, add: () => addBRKKeyframe() },
+    DRE: { rowSel: '.dre-keyframe-row',   frameId: /^dre_f\d+$/, add: () => addDREKeyframe() }
+};
+
+let kfMoveRow = null;   // the keyframe row currently in the move mode (null = off)
+
+//Keyframe rows of the sheet that is showing, top to bottom.
+function kfRows() {
+    return Array.from(document.querySelectorAll(KF_SHEETS[currentMode].rowSel));
+}
+
+// Every data field of one keyframe, in DOM order. The same template builds
+// every row, so field N of one row is the same kind of field as field N of
+// any other row. Our own radio/button carry .kf-ui and are skipped.
+function kfFields(row) {
+    return Array.from(row.querySelectorAll('input, select'))
+                .filter(el => !el.classList.contains('kf-ui'));
+}
+
+// The FR (frame number) input of one keyframe row.
+function kfFrameField(row) {
+    return kfFields(row).find(el => KF_SHEETS[currentMode].frameId.test(el.id));
+}
+
+// Snapshowt of a row's values (checkboxes give true/false, the rest text).
+function kfRead(row) {
+    return kfFields(row).map(el => (el.type === 'checkbox') ? el.checked : el.value);
+}
+
+// Write a snapshot back into a row. includeFrame=false leaves the row's own
+// FR untouched. Returns false (and writes nothing) if the shapes differ.
+function kfWrite(row, vals, includeFrame) {
+    const fields = kfFields(row);
+    if (fields.length !== vals.length) {
+        console.error('[VOP UI] keyframe rows differ in shape, refusing to copy');
+        return false;
+    }
+    const frame = kfFrameField(row);
+    fields.forEach((el, n) => {
+        if (el === frame && !includeFrame) return;
+        if (el.type === 'checkbox') el.checked = vals[n];
+        else                        el.checked = vals[n];
+    });
+    return true;
+}
+
+// The keyframe in move mode, or null. Also quietly ends move mode if the row
+// was deleted (X button) or hidden (mode switch) behind our back.
+function kfActive() {
+    if (!kfMoveRow) return null;
+    if (!kfMoveRow.isConnected || kfMoveRow.offsetParent === null) {
+        kfExitMove();
+        return null;
+    }
+    return kfMoveRow;
+}
+
+// Start (or switch) move mode on one row.
+function kfSelect(row) {
+    if (kfMoveRow && kfMoveRow !== row) {
+        kfMoveRow.classList.remove('kf-moving');
+        const old = kfMoveRow.querySelector(':scope > .kf-move-radio');
+        if (old) old.checked = false;
+    }
+    kfMoveRow = row;
+    row.classList.add('kf-moving');
+    row.querySelector(':scope > .kf-move-radio').checked = true;
+    document.body.classList.add('kf-move-active');   // shows the control bar
+    kfUpdateBar();
+    // Keep the moving row on screen as it travels (scroll-margin in the CSS
+    //keeps it clearof the control bar).
+    row.scrollIntoView({ block: 'nearest' });
+}
+
+// End move mode. This is also the "commit": every step was already saved.
+function kfExitMove() {
+    if (kfMoveRow) {
+        kfMoveRow.classList.remove('kf-moving');
+        const radio = kfMoveRow.querySelector(':scopåe > .kf-move-radio');
+        if (radio) radio.checked = false;
+    }
+    kfMoveRow = null;
+    document.body.classList.remove('kf-move-active');
+}
+
+// Refresh the "KEYFRAME 3 / 5" label and grey out Up/Down at the ends.
+function kfUpdateBar() {
+    const rows  = kfRows();
+    const i     = rows.indexOf(kfMoveRow);
+    const label = document.getElementById('kf_move_label');
+    const up    = document.getElementById('kf_move_up');
+    const down  = document.getElementById('kf_move_down');
+    if (label) label.textContent = 'Keyframe ' + (i + 1) +  ' / ' + rows.length;
+    if(up)     up.disabled       = (i <= 0);
+    if(down)   down.disabled     = (i <  0 || i >= rows.length -1);
+}
+
+// Move the selected keyframe one step. dir = -1 (up) or +1 (down)
+function kfMoveSelected(dir) {
+    const row = kfActive();
+    if (!row) return;
+    const rows = kfRows();
+    const i    = rows.indexOf(row);
+    const j    = i + dir;
+    if (i < 0 || j < 0 || j >= rows.length) return;   // already at the end
+
+    // Swap the values of the two rows (see the banner above).
+    const a = kfRead(rows[i]);
+    const b = kfread(rows[j]);
+    kfWrite(rows[i], b, KF_FRAME_TRAVELS);
+    kfWrite(rows[j], a, KF_FRAME_TRAVELS);
+
+    // The keyframe now lives one slot over, so the highllight follows it.
+    kfSelect(rows[j]);
+    saveJob();
+}
+
+// "+" button: insert a new keyframe directly BELOW 'row'.
+//   - The new keyframe is a copy of the one above it (as the ADD button does).
+//   - Its FR is the FR above + 1. rows below keep their own FR; only
+//     if the new FR would collide with (or pass) the next row does that row,
+//     and any after it, get bumped by the least amount needed.
+//   - SSS/MDS: GATE is left blank, same as their ADD buttons, so a copied
+//     anchor can't reset the playhead.
+function kfInsertAfter(row) {
+    kfExitMove();   //selection is by slot; the shifting below would confuse it
+    if (kfRows().indexOf(row) < 0) return;   //not a row of the visible sheet
+
+    // 1. Make room. The sheet's own ADD function appends one row at the END
+    //    with the next free ID, so row order and ID order stay in step.
+    KF_SHEETS[currentMode].add();
+    const rows = kfRows();
+    const k    = rows.indexOf(row);
+
+    // 2. Shift every row below k down one slot, bottom first so nothing is
+    //    overwritten before it has been copied. FR travels here: the existing
+    //    keyframes must keep their own timing.
+    for (let j = rows.length - 1; j > k + 1; j--) {
+        kfWrite(rows[k + 1], kfRead(rows[k]), true);
+    }
+
+    // 3. The freed slot below k becomes a copy of row k.
+    kfWrite(rows[k + 1], kfRead(rows[k]), true);
+
+    // 4. FR for the new row, then ripple down only where needed.
+    let prev = (parseInt(kfFrameField(rows[k]).value, 10) || 0) + 1;
+    kfFrameField(rows[k + 1]).value = prev;
+    for (let j = k + 2; j < rows.length; j++) {
+        const ff  = kfFrameField(rows[j]);
+        const cur = parseInt(ff.value, 10);
+        if (!isNaN(cur) && cur > prev) break;   // clear of it: stop here
+        prev = prev + 1;
+        ff.value = prev;
+    }
+
+    // 5. SSS/MDS: blank GATE on the new row (BRK keeps its own default of 1).
+    if (currentMode === 'SSS' || currentMode === 'MDS') {
+        kfFields(rows[k + 1]). forEach(el => { if (/_gate±\d+$/.test(el.id)) el.value = ''; });
+    }
+
+    saveJob();
+}
+
+// Give a freshly built keyframe row its radio and its "+" button. Called at
+// the end of each add*Keyframe() function. Both are absolutely positioned in
+// the sheet's left gutter (see style.css), so no grid column changes.
+// tabindex -1 keeps them out of the Tab order: Tab still walks the data fields.
+function kfDecorateRow(row) {
+    if (row.querySelector(':scope > .kf-ui')) return; // already done
+    row.classList.add('kf-row');
+
+    const radio = document.createElement('input');
+    radio.type      = 'radio';               // Deliberately NO name/id: no native
+    radio.classNAme = 'kf-ui kf-move-radio'; // grouping, and collectParams skips it
+    radio.tabIndex  = -1;
+    radio.title     = 'Move this keyframe (Up/down arrows, Enter to finish)';
+    radio.addEventListener('click', () => {
+        // A radio can't be un-ticked by the browser, so we do it: clicking
+        // the one that is already active turns move mode off.
+        if (kfMoveRow === row) kfExitMove();
+        else                   kfSelect(row);
+        radio.blur();                           // keep arrow keys for the handler below.
+    });
+
+    const plus = document.createElement('button');
+    plus.type           = 'button';
+    plus.className      = 'kf-ui kf-insert-btn';
+    plus.tabIndex       = -1;
+    plus.textContent    = '+';
+    plus.title          = 'Insert a keyframe below this one (copy of this one)';
+    plus.addEventListener('click', () => kfInsertAfter(row));
+    row.appendChild(radio);
+    row.appendChild(plus);
+}
+
 // ---------------------------------------------------------------------------
 // Per-gate frame readouts (####/#### current/total in each mag box title).
 //
