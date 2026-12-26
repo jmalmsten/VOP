@@ -28,6 +28,13 @@ If you noticed that things jumped from v26.1.3 to 26.2.4 without a release. It's
 
 - **Patch 17: Adding ability to move a row up and down the exposure sheets. -** FINALLY we can move rows without having to retype them. :)
 
+- **Patch 18: Adding .OBJ as a valid file format for upload, enabling wireframes. -** Scary stuff here. Dipping toes into meshes. But don't get your hopes up. This feature can at best load a straight .OBJ file with no textures and no animations. And it can show that 3D model in one of four modes: 
+    - **Wireframe -** a pure seethrough wireframe.
+    - **Occlusion -** the same wireframe, but with faces filled with black so it's no longer see-through
+    - **Holdout Matte -** as the name implies, this one fills the faces with white so that you get a silhouette that can be used to burn in holdouts. A simple white on black render.
+    - **Holdout Matte Inverted -** also self explanatory. Same as regular Holdout Matte, but for this one it's black model on white background. 
+Again, do not get your hopes up here. There's no plans to add textures or lighting or anything fancy like that. If you want that, you should try rendering an animation with Blender and upload it to the VOP as a sequence and move those frames around. If you know how to add a fully featured PBR system. Fork the repo, do it yourself and show the results to me. 
+
 ## Changed:
 
 - **Patch 1: Fixing layout -** Rearranged a few of the sections to better use the screen real estate. 
