@@ -51,6 +51,6 @@ STILL_IMAGE_EXTS = (
 # Wavefront mesh files. A layer folder holds EITHER stills / extracted video
 # frames OR one of these (the upload routes empty the folder first), never a
 # mix. Same rule as above: this MUST stay a tuple.
-MESH_EXT = (
+MESH_EXTS = (
     '.obj',
 )
