@@ -2723,7 +2723,7 @@ def run_persistent_engine():
                     #      to know what "T_peak" means as a concept,
                     #      it just measures black at whatever exposure
                     #      it is given.
-                    #   2. Future flexibility - lets us re-use the
+                    #   2. Future flexibility - lets us reuse the
                     #      same task for any future calibration that
                     #      wants to know the noise floor at a specific
                     #      exposure time (e.g. a "what does black

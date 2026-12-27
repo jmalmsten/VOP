@@ -852,7 +852,7 @@ def dispatch_engine(task, payload):
                 break
             # Terminate wait on absolute timeout
             if (time.time() - start_t) > timeout:
-                print(f"[VOP SERVER] Task {task_type} timed out.")
+                print(f"[VOP SERVER] Task {task} timed out.")
                 break
             time.sleep(0.1)
 

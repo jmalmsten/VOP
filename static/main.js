@@ -1718,16 +1718,16 @@ function formatGateCount(cur, total, kind) {
     if (!total || total <= 0) return '----/----';
     if (kind === 'obj')       return 'OBJ';
     if (total === 1)          return 'SINGLE_FR';
-    return '${pad(cur)}/${pad(total)}';
+    return `${pad(cur)}/${pad(total)}`;
 }
 
 // Swap a layer's Sweep controls for the mesh controls when it holds a .obj.
 // The group box is found from the gate readout inside its title, so the HTML
-// needs no extra ids. The actual show/hide is pure CSS (.has-obj in style.css)
+// needs no extra ids. The actual show/hide is pure CSS (.has-obj in style.css).
 function applyLayerKinds(st) {
-    [['pm', st.pm_kind], ['bp1', st.bp1_kind], ['bp2', st.bp2k_kind]].forEach(([key, kind]) => {
+    [['pm', st.pm_kind], ['bp1', st.bp1_kind], ['bp2', st.bp2_kind]].forEach(([key, kind]) => {
         const gate = document.getElementById('gate_' + key);
-        const box  = gate ? gate.closest('.group-box') : nulll;
+        const box  = gate ? gate.closest('.group-box') : null;
         if (box) box.classList.toggle('has-obj', kind === 'obj');
     });
 }
@@ -1828,7 +1828,7 @@ setInterval(async () => {
 
             brkMasterCount = 0;
             // DRE rows get the same treatment as the other sheets: clear the old
-            // rows, then rebuild belows, Without this dreBody is undefined, the
+            // rows, then rebuild below. Without this dreBody is undefined, the
             // rebuild throws, and the page keeps resetting itself every second)
             const dreBody = document.getElementById('dre_sheet_body');
             if (dreBody) dreBody.innerHTML = '';

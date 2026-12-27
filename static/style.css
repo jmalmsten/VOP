@@ -1384,11 +1384,11 @@ body.adm-mode .adm-step-row    { display: flex; }
 
 /* Mesh (.obj) control row. Hidden by default; a layer's group box gains
  * .has-obj (set from main.js) when that layer holds a .obj, which swaps this
- * row in for the Sweep roe. Selectors are two and three classes deep so they
+ * row in for the Sweep row. Selectors are two and three classes deep so they
  * win over .input-row { display:flex } whatever the file order. */
 .group-box .obj-row {
     display:        none;
-    margin:         4px;
+    margin-top:         4px;
 }
 .group-box.has-obj .obj-row {
     display:        flex;
@@ -1458,7 +1458,7 @@ body.adm-mode .adm-step-row    { display: flex; }
  * .dre-probe-controls. */
 
  /* ".const-group .ssc-toggle" (not plain ".ssc-toggle") son purpose: the
-  * existing ".const-group label" rule sets display:block and has higer
+  * existing ".const-group label" rule sets display:block and has higher
   * specificity than a lone class, so a lone class would silently lose and the
   *checkbox would drop onto its own line above the text. */
 .const-group .ssc-toggle {
@@ -2458,7 +2458,7 @@ body.brk-mode .brk-probe-controls {
         flex-wrap:  wrap;
     }
     /* ...and make the filename block claim a full line, which pushes the 
-     * buttons onto their own line below it. This also convers Cam Mag,
+     * buttons onto their own line below it. This also covers Cam Mag,
      * whose "Active Reel" block is a plain .c-box. */
     .mags-row .upload-cluster > .c-box {
         flex:   1 1 100%;
@@ -2491,7 +2491,7 @@ body.brk-mode .brk-probe-controls {
     }
 
     /* A bit more air between the new FIT/FILL line and Sweep. The base
-     * 4px assumed the buttons sat beside the iputs. */
+     * 4px assumed the buttons sat beside the inputs. */
     .mags-row .sweep-row,
     .mags-row .obj-row {
         margin-top:     10px;

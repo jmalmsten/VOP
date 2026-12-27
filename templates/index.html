@@ -191,7 +191,7 @@
                      the group box; the rules are in style.css). Always in
                      the DOM so collectParams() saves them. Ids match the
                      job keys the engine reads (pm_obj_mode / pm_obj_width). -->
-                     <div class="input-row obj-row">
+                    <div class="input-row obj-row">
                         <div class="c-box"><label>Mesh</label>
                             <select id="pm_obj_mode" onchange="saveJob()" title="How the .obj is drawn. Naked Wireframe = all edges. Wireframe with Occlusion = hidden edges removed. Holdout Matte = white silhouette, faces filled. Holdout Matte Inverted = the same, flipped. SSS/MDS only; DRE/BRK show white.">
                                 <option value="wire">Naked Wireframe</option>
@@ -252,17 +252,17 @@
                          while the layer holds a .obj (main.js puts .has-obj on
                          the group box; the rules are in style.css). Always in
                          the DOM so collectParams() saves them. Ids match the
-                         job keys the engine reads (pm_obj_mode / pm_obj_width). -->
+                         job keys the engine reads (bipack1_obj_mode / pm_obj_width). -->
                         <div class="input-row obj-row">
                             <div class="c-box"><label>Mesh</label>
-                                <select id="bp1_obj_mode" onchange="saveJob()" title="How the .obj is drawn. Naked Wireframe = all edges. Wireframe with Occlusion = hidden edges removed. Holdout Matte = white silhouette, faces filled. Holdout Matte Inverted = the same, flipped. SSS/MDS only; DRE/BRK show white.">
+                                <select id="bipack1_obj_mode" onchange="saveJob()" title="How the .obj is drawn. Naked Wireframe = all edges. Wireframe with Occlusion = hidden edges removed. Holdout Matte = white silhouette, faces filled. Holdout Matte Inverted = the same, flipped. SSS/MDS only; DRE/BRK show white.">
                                     <option value="wire">Naked Wireframe</option>
                                     <option value="occ">Wireframe with Occlusion</option>
                                     <option value="matte">Holdout Matte</option>
                                     <option value="matteinv">Holdout Matte Inverted</option>
                                 </select>
                             </div>
-                            <div class="c-box"><label>Line (px)</label><input type="number" id="pm_obj_width" value="2" min="1" max="60" step="0.5" onchange="saveJob()" title="Wireframe line width in screen pixels. The width stays constant at any depth. Ignored by the matte modes."></div>
+                            <div class="c-box"><label>Line (px)</label><input type="number" id="bipack1_obj_width" value="2" min="1" max="60" step="0.5" onchange="saveJob()" title="Wireframe line width in screen pixels. The width stays constant at any depth. Ignored by the matte modes."></div>
                         </div>
                 </div>
                 
@@ -315,17 +315,17 @@
                          while the layer holds a .obj (main.js puts .has-obj on
                          the group box; the rules are in style.css). Always in
                          the DOM so collectParams() saves them. Ids match the
-                         job keys the engine reads (pm_obj_mode / pm_obj_width). -->
+                         job keys the engine reads (bipack2_obj_mode / pm_obj_width). -->
                         <div class="input-row obj-row">
                             <div class="c-box"><label>Mesh</label>
-                                <select id="bp2_obj_mode" onchange="saveJob()" title="How the .obj is drawn. Naked Wireframe = all edges. Wireframe with Occlusion = hidden edges removed. Holdout Matte = white silhouette, faces filled. Holdout Matte Inverted = the same, flipped. SSS/MDS only; DRE/BRK show white.">
+                                <select id="bipack2_obj_mode" onchange="saveJob()" title="How the .obj is drawn. Naked Wireframe = all edges. Wireframe with Occlusion = hidden edges removed. Holdout Matte = white silhouette, faces filled. Holdout Matte Inverted = the same, flipped. SSS/MDS only; DRE/BRK show white.">
                                     <option value="wire">Naked Wireframe</option>
                                     <option value="occ">Wireframe with Occlusion</option>
                                     <option value="matte">Holdout Matte</option>
                                     <option value="matteinv">Holdout Matte Inverted</option>
                                 </select>
                             </div>
-                            <div class="c-box"><label>Line (px)</label><input type="number" id="pm_obj_width" value="2" min="1" max="60" step="0.5" onchange="saveJob()" title="Wireframe line width in screen pixels. The width stays constant at any depth. Ignored by the matte modes."></div>
+                            <div class="c-box"><label>Line (px)</label><input type="number" id="bipack2_obj_width" value="2" min="1" max="60" step="0.5" onchange="saveJob()" title="Wireframe line width in screen pixels. The width stays constant at any depth. Ignored by the matte modes."></div>
                         </div>
                 </div>
             </div>
