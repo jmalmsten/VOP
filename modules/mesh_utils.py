@@ -43,6 +43,10 @@ MESH_MODE_NAMES = {
     'matteinv':     'Holdout Matte inverted',
 }
 
+# Flat depth bias for the occlusion mode (0..1 window depth). Tuned with
+# tools/obj_preview.py; the slope-scaled part is computed per line width.
+DEFAULT_Z_BIAS = 0.00001
+
 # ---------------------------------------------------------------------------
 # 1. THE .OBJ LOADER
 # ---------------------------------------------------------------------------
