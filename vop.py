@@ -935,7 +935,7 @@ def status():
                     # What each layer holds: 'obj' | 'image' | 'empty'
                     "pm_kind":  layer_kind(PROJ_MAG_DIR),
                     "bp1_kind": layer_kind(PROJ_BIPACK1_DIR),
-                    "bp1_kind": layer_kind(PROJ_BIPACK2_DIR),
+                    "bp2_kind": layer_kind(PROJ_BIPACK2_DIR),
                     # Per-gate current/total frame readouts. Resolved against the
                     # frame the engine is exposing right now (hb["current"]).
                     "gates": resolve_gate_playheads(params, hb.get("current", 1)),

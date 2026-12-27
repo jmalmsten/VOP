@@ -523,7 +523,7 @@ def run_persistent_engine():
             timeline = interpolator.Timeline(job_data)
             tex_mgr = gfx.TextureManager(ctx, os.path.join(base_path, "ProjMag"), job_data)
 
-            # Layers holding a .obj mesh (filled in below). defined this early 
+            # Layers holding a .obj mesh (filled in below). Defined this early
             # so the task cleanup can always release it.
             mesh_layers = {}
 
@@ -610,7 +610,7 @@ def run_persistent_engine():
             # MESH (.obj) LAYER SETUP
             # Read once per task. A layer whose folder holds a .obj is drawn
             # by mesh_renderer instead of as a texture. Like the sweep, meshes
-            # exist only in the smear modes(SSS / MDS);  in DRE / BRK the
+            # exist only in the smear modes (SSS / MDS);  in DRE / BRK the
             # layer simply stays the white pass-through it already is (it has
             # no image files, so tex_mgr.load() returns white for it).
             # Job keys: <prefix>obj_mode  and <prefix>obj_width, matching the
@@ -619,13 +619,13 @@ def run_persistent_engine():
             for _lk, _pre in (('pm', 'pm_'), ('bp1', 'bipack1_'), ('bp2', 'bipack2_')):
                 _obj_path = tex_mgr.mesh_files.get(_lk)
                 if not _obj_path:
-                    continues
+                    continue
                 _obj_name = os.path.basename(_obj_path)
                 if timeline.mode not in ('sss', 'mds'):
                     log_audit(f"MESH | {_lk.upper()} holds {_obj_name}, which is only "
-                              f" drawn in SSS/MDS mode - white pass-through instead.")
+                              f"drawn in SSS/MDS mode - white pass-through instead.")
                     continue
-                try: 
+                try:
                     _verts, _tris, _edges = mesh_utils.load_obj(_obj_path)
                     _gpu = mesh_renderer.upload(_verts, _tris, _edges)
                 except Exception as _mesh_err:
@@ -650,7 +650,7 @@ def run_persistent_engine():
                 pm_sweep = (0, 0.0)
             if 'bp1' in mesh_layers:
                 bp1_sweep = (0, 0.0)
-            if 'bp2' in mesh layers:
+            if 'bp2' in mesh_layers:
                 bp2_sweep = (0, 0.0)
 
             # ---------------------------------------------------------
@@ -924,7 +924,7 @@ def run_persistent_engine():
                     # composite further down treats the result like any
                     # other layer image
                     if mesh_cfg is not None:
-                        mesh_renderer_draw(
+                        mesh_renderer.draw(
                             mesh_cfg['gpu'], mesh_cfg['mode'],
                             mesh_mvp(world_scale, mst_p, mst_r, lcl_p, lcl_r),
                             fbo, mesh_cfg['width'], mesh_utils.DEFAULT_Z_BIAS)
@@ -962,12 +962,12 @@ def run_persistent_engine():
                                      bp2_sweep, bp2_mesh)
 
                 # PASS 3: RENDER PM TO THE ACTUAL SCREEN
-                # A PM mmesh is drawn into its own colour+depth target first
+                # A PM mesh is drawn into its own colour+depth target first
                 # (the screen has no depth buffer). That target is exactly
                 # screen-sized and already holds the finished picture, so it
                 # is then drawn below as a texture with an identity matrix:
                 # gel, mono mode and everything else treat it like an image.
-                if pm_mesh is not None: 
+                if pm_mesh is not None:
                     mesh_renderer.draw(
                         pm_mesh['gpu'], pm_mesh['mode'],
                         mesh_mvp(mag_scale, st['p'], st['r'], st['lp'], st['lr']),
@@ -976,7 +976,7 @@ def run_persistent_engine():
                 ctx.screen.use()
                 ctx.clear(*bg_color)
                 if tex_mag == tex_mgr.white_tex or pm_mesh is not None:
-                    mvp_mag = np.eye(4, dtype='4').tobytes()
+                    mvp_mag = np.eye(4, dtype='f4').tobytes()
                 else:
                     mvp_mag = vmath.get_frustum_fit_matrix(float(job_data.get('fov', 45)), asp_mag, mag_scale,
                                                         st['p'], st['r'], st['lp'], st['lr'], screen_w, screen_h,
