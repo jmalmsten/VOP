@@ -477,8 +477,9 @@ class TextureManager:
                 ])
                 # DIAGNOSTIC: the upload route accepts any filename, so a file
                 # can land in the folder that we then silently skip. Say so.
+                # (.obj meshes are expected here, so they are not "skipped")
                 skipped = [f for f in os.listdir(folder_path)
-                           if not f.lower().endswith(valid_exts)]
+                           if not f.lower().endswith(valid_exts + media_formats.MESH_EXTS)]
                 if skipped:
                     print(f"[VOP WARNING] TextureManager: {folder_name} contains "
                           f"file(s) with an unsupported extension, ignoring: {skipped}")
