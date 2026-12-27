@@ -25,7 +25,6 @@ Description:            Standalone harness for a future .obj layer type.
 # (paste the AGPL licence comment block here)
 
 import argparse
-import math
 import os
 import select
 import sys
