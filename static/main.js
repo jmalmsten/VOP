@@ -1716,7 +1716,7 @@ const _gateState = {
 function formatGateCount(cur, total, kind) {
     const pad = n => String(Math.max(0, n | 0)).padStart(4, '0');
     if (!total || total <= 0) return '----/----';
-    if (kind === 'obj')       return 'OBJ';
+    if (kind === 'obj')       return '   OBJ   ';
     if (total === 1)          return 'SINGLE_FR';
     return `${pad(cur)}/${pad(total)}`;
 }
