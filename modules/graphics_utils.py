@@ -468,17 +468,29 @@ class TextureManager:
         # at boot) we fall back to an empty list - load() then returns the 
         # white pass-through texture.
         self.layer_files = {}
+        # layer key -> path of the .obj mesh in that layer's folder, or None.
+        # A mesh layer has no image files, so load() hands back the white
+        # pass-through for it; the engine checks this dict first and draws
+        # the mesh instead (see mesh_utils.py).
+        self.mesh_files = {}
         for layer_key, folder_name in self.LAYER_FOLDERS.items():
             folder_path = os.path.join(base_path, folder_name)
+            self.mesh_files[layer_key] = None
             if os.path.exists(folder_path):
+                meshes = sorted(f for f in os.listdir(folder_path)
+                                if f.lower().endswith(media_formats.MESH_EXTS))
+                if meshes:
+                    self.mesh_files[layer_key] = os.path.join(folder_path, meshes[0])
+                    
                 self.layer_files[layer_key] = sorted([
                     os.path.join(folder_path, f) for f in os.listdir(folder_path)
                     if f.lower().endswith(valid_exts)
                 ])
                 # DIAGNOSTIC: the upload route accepts any filename, so a file
                 # can land in the folder that we then silently skip. Say so.
+                # (.obj meshes are expected here, so they are not "skipped")
                 skipped = [f for f in os.listdir(folder_path)
-                           if not f.lower().endswith(valid_exts)]
+                           if not f.lower().endswith(valid_exts + media_formats.MESH_EXTS)]
                 if skipped:
                     print(f"[VOP WARNING] TextureManager: {folder_name} contains "
                           f"file(s) with an unsupported extension, ignoring: {skipped}")

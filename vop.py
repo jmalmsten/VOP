@@ -600,8 +600,27 @@ def count_source_frames(directory):
     """
     if not os.path.exists(directory):
         return 0
-    valid_exts = media_formats.STILL_IMAGE_EXTS
+    # A mesh (.obj) counts as ONE frame, exactly like a still image: it has
+    # no sequence to traverse, so the GATE/CAM/STP columns stay hidden for it.
+    valid_exts = media_formats.STILL_IMAGE_EXTS + media_formats.MESH_EXTS
     return len([f for f in os.listdir(directory) if f.lower().endswith(valid_exts)])
+
+
+def layer_kind(directory):
+    """
+    What a layer folder (PROJ_MAG_DIR, PROJ_BIPACK1_DIR or PROJ_BIPACK2_DIR)
+    holds: 'obj' (a mesh), 'image' (stills or extracted video frames) or
+    'empty'. The upload routes empty the foolder before saving, so a folder
+    never holds both; if it somehow did, the mesh wins.
+    """
+    if not os.path.exists(directory):
+        return 'empty'
+    names = [f.lower() for f in os.listdir(directory)]
+    if any(n.endswith(media_formats.MESH_EXTS) for n in names):
+        return 'obj'
+    if any(n.endswith(media_formats.STILL_IMAGE_EXTS) for n in names):
+        return 'image'
+    return 'empty'
 
 
 def resolve_gate_playheads(params, cam_frame):
@@ -657,6 +676,13 @@ def resolve_gate_playheads(params, cam_frame):
         for layer in ('pm', 'bp1', 'bp2'):
             gates[layer] = pack(1, counts[layer])
 
+    # Tell the frontend what each source gate holds , so a mesh layer can show
+    # "OBJ" instead of a frame number. Added after the try/except soo it is
+    # present on the fallback path too.
+    for layer, directory in (('pm', PROJ_MAG_DIR), ('bp1', PROJ_BIPACK1_DIR),
+                             ('bp2', PROJ_BIPACK2_DIR)):
+        gates[layer]['kind'] = layer_kind(directory)
+        
     return gates
 
 # ---------------------------------------------------------
@@ -826,7 +852,7 @@ def dispatch_engine(task, payload):
                 break
             # Terminate wait on absolute timeout
             if (time.time() - start_t) > timeout:
-                print(f"[VOP SERVER] Task {task_type} timed out.")
+                print(f"[VOP SERVER] Task {task} timed out.")
                 break
             time.sleep(0.1)
 
@@ -906,6 +932,10 @@ def status():
                     "pm_frames": count_source_frames(PROJ_MAG_DIR),
                     "bp1_frames": count_source_frames(PROJ_BIPACK1_DIR),
                     "bp2_frames": count_source_frames(PROJ_BIPACK2_DIR),
+                    # What each layer holds: 'obj' | 'image' | 'empty'
+                    "pm_kind":  layer_kind(PROJ_MAG_DIR),
+                    "bp1_kind": layer_kind(PROJ_BIPACK1_DIR),
+                    "bp2_kind": layer_kind(PROJ_BIPACK2_DIR),
                     # Per-gate current/total frame readouts. Resolved against the
                     # frame the engine is exposing right now (hb["current"]).
                     "gates": resolve_gate_playheads(params, hb.get("current", 1)),
@@ -923,6 +953,10 @@ def status():
         "pm_frames": count_source_frames(PROJ_MAG_DIR),
         "bp1_frames": count_source_frames(PROJ_BIPACK1_DIR),
         "bp2_frames": count_source_frames(PROJ_BIPACK2_DIR),
+        # What each layer holds: 'obj' | 'image' | 'empty'
+        "pm_kind":  layer_kind(PROJ_MAG_DIR),
+        "bp1_kind": layer_kind(PROJ_BIPACK1_DIR),
+        "bp2_kind": layer_kind(PROJ_BIPACK2_DIR),
         # Per-gate totals (always fresh) plus head-of-gate currents. At idle the
         # frontend takes only the totals from here and keeps the currents from
         # the last probe, so an idle poll never snaps a probed number back.
@@ -1411,6 +1445,13 @@ def get_img_aspect():
         check_dir = PROJ_BIPACK2_DIR
     else:
         check_dir = PROJ_MAG_DIR
+    
+    # A mesh has no pixel size. mesh_utils.load_obj() normalises every mesh to 
+    # the same 2 x 2 footprint a quad of aspect 1.0 has, so the fit maths
+    # should treat it as a square.
+    if layer_kind(check_dir) == 'obj':
+        return jsonify({"aspect": 1.0})
+
     try:
         valid_exts = media_formats.STILL_IMAGE_EXTS
         files = sorted([f for f in os.listdir(check_dir) if f.lower().endswith(valid_exts)])

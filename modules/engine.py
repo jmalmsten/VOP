@@ -65,6 +65,10 @@ import calibration_store as cstore
 # callback the build_loop_lut task hands in.
 import lut_calibrator as lcal
 
+# Wavefront .obj layers: loader, GPU upload and the four draw modes
+# (modules/mesh_utils.py)
+import mesh_utils
+
 # Force Pygame to bypass X11 and use the hardware framebuffer directly
 os.environ["SDL_VIDEODRIVER"] = "kmsdrm"
 
@@ -415,10 +419,26 @@ def run_persistent_engine():
     # 
     # Memory cost is ~8 MB per FBO at 1920x1080 RGBA, well within the Pi 4's 
     # VRAM budget. Adding a third layer's FBO is therefore a near-free change.
+    #
+    # Both bipack FBOs also carry a DEPTH renderbuffer (~4 bytes a pixel
+    # each) so a .obj layer can use the Wireframe with Occlusion mode. Image
+    # layers never switch depth testing on, so for them it changes nothing.
     bp1_tex = ctx.texture((WIDTH, HEIGHT), 4)
-    bp1_fbo = ctx.framebuffer(color_attachments=[bp1_tex])
+    bp1_depth = ctx.depth_renderbuffer((WIDTH, HEIGHT))
+    bp1_fbo = ctx.framebuffer(color_attachments=[bp1_tex], depth_attachment=bp1_depth)
     bp2_tex = ctx.texture((WIDTH, HEIGHT), 4)
-    bp2_fbo = ctx.framebuffer(color_attachments=[bp2_tex])
+    bp2_depth = ctx.depth_renderbuffer((WIDTH, HEIGHT))
+    bp2_fbo = ctx.framebuffer(color_attachments=[bp2_tex], depth_attachment=bp2_depth)
+
+    # MESH (.obj) LAYERS
+    # One shared renderer (its shader programs), plus a target for the PM
+    # layer. The PM normally draws straight to the screen, which has no depth
+    # buffer, so a PM mesh is drawn into this colour+depth target first and
+    # then goes through the normal PM pass as an ordinary full-screen
+    # texture (so its gel, mono mode etc. all behave as for an image).
+    mesh_renderer = mesh_utils.MeshRenderer(ctx)
+    pm_mesh_tex, pm_mesh_depth, pm_mesh_fbo = mesh_utils.create_target(
+        ctx, (WIDTH, HEIGHT), nearest=True)
 
     # ---------------------------------------------------------
     # IDLE SCREEN ASSET SETUP
@@ -503,6 +523,10 @@ def run_persistent_engine():
             timeline = interpolator.Timeline(job_data)
             tex_mgr = gfx.TextureManager(ctx, os.path.join(base_path, "ProjMag"), job_data)
 
+            # Layers holding a .obj mesh (filled in below). Defined this early
+            # so the task cleanup can always release it.
+            mesh_layers = {}
+
             mono_active = (job_data.get('mono_mode') == True)
             prog['mono_mode'].value = mono_active
 
@@ -581,6 +605,53 @@ def run_persistent_engine():
             pm_sweep  = _read_sweep('pm_')
             bp1_sweep = _read_sweep('bipack1_')
             bp2_sweep = _read_sweep('bipack2_')
+
+            # ---------------------------------------------------------
+            # MESH (.obj) LAYER SETUP
+            # Read once per task. A layer whose folder holds a .obj is drawn
+            # by mesh_renderer instead of as a texture. Like the sweep, meshes
+            # exist only in the smear modes (SSS / MDS);  in DRE / BRK the
+            # layer simply stays the white pass-through it already is (it has
+            # no image files, so tex_mgr.load() returns white for it).
+            # Job keys: <prefix>obj_mode  and <prefix>obj_width, matching the
+            # GUI element ids so collectParams() persists them for free.
+            # ---------------------------------------------------------
+            for _lk, _pre in (('pm', 'pm_'), ('bp1', 'bipack1_'), ('bp2', 'bipack2_')):
+                _obj_path = tex_mgr.mesh_files.get(_lk)
+                if not _obj_path:
+                    continue
+                _obj_name = os.path.basename(_obj_path)
+                if timeline.mode not in ('sss', 'mds'):
+                    log_audit(f"MESH | {_lk.upper()} holds {_obj_name}, which is only "
+                              f"drawn in SSS/MDS mode - white pass-through instead.")
+                    continue
+                try:
+                    _verts, _tris, _edges = mesh_utils.load_obj(_obj_path)
+                    _gpu = mesh_renderer.upload(_verts, _tris, _edges)
+                except Exception as _mesh_err:
+                    log_audit(f"MESH ERROR | {_lk.upper()} {_obj_name}: {_mesh_err} - "
+                              f"white pass-through instead.")
+                    continue
+                _mode = str(job_data.get(_pre + 'obj_mode', 'wire')).lower()
+                if _mode not in mesh_utils.MESH_MODES:
+                    _mode = 'wire'
+                try:
+                    _width = float(job_data.get(_pre + 'obj_width', 2.0) or 2.0)
+                except (TypeError, ValueError):
+                    _width = 2.0
+                _width = max(1.0, _width)
+                mesh_layers[_lk] = {'gpu': _gpu, 'mode': _mode, 'width': _width}
+                log_audit(f"MESH | {_lk.upper()}: {_obj_name}, {len(_verts)} vertices, "
+                          f"{len(_edges)} edges, mode={_mode}, width={_width:.1f}px")
+            # A mesh has no luma to window, so its layer never sweeps. Zeroing
+            # the config here (not just in the draw) keeps exposure_is_static()
+            # honest: it must not treat a mesh layer as animated.
+            if 'pm' in mesh_layers:
+                pm_sweep = (0, 0.0)
+            if 'bp1' in mesh_layers:
+                bp1_sweep = (0, 0.0)
+            if 'bp2' in mesh_layers:
+                bp2_sweep = (0, 0.0)
 
             # ---------------------------------------------------------
             # ANAMORPHIC PAR (Pixel Aspect Ratio) RESOLUTION
@@ -814,10 +885,29 @@ def run_persistent_engine():
                     tex_bp1 = tex_mgr.white_tex
                 if not job_data.get('bp2_visible', True):
                     tex_bp2 = tex_mgr.white_tex
+                
+                # Mesh layers follow the same eye toggles: closed eye = no
+                # mesh config, so the layer stays the white pass-through
+                # (its texture above is already white, having no image files).
+                pm_mesh  = mesh_layers.get('pm')  if job_data.get('pm_visible', True)  else None
+                bp1_mesh = mesh_layers.get('bp1') if job_data.get('bp1_visible', True) else None
+                bp2_mesh = mesh_layers.get('bp2') if job_data.get('bp2_visible', True) else None
                     
                 bg_color = (0.1, 0.1, 0.1, 1.0) if is_preview else (0.0, 0.0, 0.0, 1.0)
 
-                def render_bipack_to_fbo(fbo, tex, asp, world_scale, mst_p, mst_r, lcl_p, lcl_r, sweep_cfg):
+                def mesh_mvp(world_scale, mst_p, mst_r, lcl_p, lcl_r):
+                    """
+                    Same matrix builder the image layers use. Mesh vertices
+                    already span -1..+1 (see mesh_utils.load_obj), so the 
+                    aspect ratio is 1.0.
+                    """
+                    return vmath.get_frustum_fit_matrix(
+                        float(job_data.get('fov', 45)), 1.0, world_scale,
+                        mst_p, mst_r, lcl_p, lcl_r, screen_w, screen_h,
+                        par_x=render_par_x, par_y=render_par_y,
+                        rot_order=rot_order)
+                
+                def render_bipack_to_fbo(fbo, tex, asp, world_scale, mst_p, mst_r, lcl_p, lcl_r, sweep_cfg, mesh_cfg=None):
                     """
                     Renders one bipack layer into its dedicated off-screen FBO.
                     
@@ -829,10 +919,22 @@ def run_persistent_engine():
                     cleanly masks out the PM contribution) and render the textured 
                     quad with the layer's MVP matrix.
                     """
+                    # A .obj layer: the mesh renderer clears this FBO (colour
+                    # and depth) and draws the mesh into it. The multiply
+                    # composite further down treats the result like any
+                    # other layer image
+                    if mesh_cfg is not None:
+                        mesh_renderer.draw(
+                            mesh_cfg['gpu'], mesh_cfg['mode'],
+                            mesh_mvp(world_scale, mst_p, mst_r, lcl_p, lcl_r),
+                            fbo, mesh_cfg['width'], mesh_utils.DEFAULT_Z_BIAS)
+                        return
+
                     fbo.use()
                     if tex == tex_mgr.white_tex:
                         fbo.clear(1.0, 1.0, 1.0, 1.0)
                         return
+
                     fbo.clear(0.0, 0.0, 0.0, 1.0)
                     mvp = vmath.get_frustum_fit_matrix(
                         float(job_data.get('fov', 45)), asp, world_scale,
@@ -852,17 +954,28 @@ def run_persistent_engine():
                 # PASS 1: RENDER BIPACK 1 INTO OFF-SCREEN FBO
                 render_bipack_to_fbo(bp1_fbo, tex_bp1, asp_bp1, bp1_scale,
                                      st['bp1_p'], st['bp1_r'], st['lbp1_p'], st['lbp1_r'],
-                                     bp1_sweep)
+                                     bp1_sweep, bp1_mesh)
 
                 # PASS 2: RENDER BIPACK 2 INTO OFF-SCREEN FBO
                 render_bipack_to_fbo(bp2_fbo, tex_bp2, asp_bp2, bp2_scale,
                                      st['bp2_p'], st['bp2_r'], st['lbp2_p'], st['lbp2_r'],
-                                     bp2_sweep)
+                                     bp2_sweep, bp2_mesh)
 
                 # PASS 3: RENDER PM TO THE ACTUAL SCREEN
+                # A PM mesh is drawn into its own colour+depth target first
+                # (the screen has no depth buffer). That target is exactly
+                # screen-sized and already holds the finished picture, so it
+                # is then drawn below as a texture with an identity matrix:
+                # gel, mono mode and everything else treat it like an image.
+                if pm_mesh is not None:
+                    mesh_renderer.draw(
+                        pm_mesh['gpu'], pm_mesh['mode'],
+                        mesh_mvp(mag_scale, st['p'], st['r'], st['lp'], st['lr']),
+                        pm_mesh_fbo, pm_mesh['width'], mesh_utils.DEFAULT_Z_BIAS)
+                    tex_mag = pm_mesh_tex
                 ctx.screen.use()
                 ctx.clear(*bg_color)
-                if tex_mag == tex_mgr.white_tex:
+                if tex_mag == tex_mgr.white_tex or pm_mesh is not None:
                     mvp_mag = np.eye(4, dtype='f4').tobytes()
                 else:
                     mvp_mag = vmath.get_frustum_fit_matrix(float(job_data.get('fov', 45)), asp_mag, mag_scale,
@@ -2610,7 +2723,7 @@ def run_persistent_engine():
                     #      to know what "T_peak" means as a concept,
                     #      it just measures black at whatever exposure
                     #      it is given.
-                    #   2. Future flexibility - lets us re-use the
+                    #   2. Future flexibility - lets us reuse the
                     #      same task for any future calibration that
                     #      wants to know the noise floor at a specific
                     #      exposure time (e.g. a "what does black
@@ -3468,6 +3581,8 @@ def run_persistent_engine():
             # TASK CLEANUP
             # ---------------------------------------------------------
             tex_mgr.release() # Free system RAM and VRAM utilized by the specific job
+            for _ml in mesh_layers.values():
+                _ml['gpu'].release()
             os.remove(COMMAND_FILE) # Signal vop.py that the block is clear
             log_audit(f"Task {task.upper()} Complete. Returning to Idle.")
 
