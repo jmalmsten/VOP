@@ -1702,18 +1702,34 @@ window.addEventListener('keydown', function (e) {
 // DOM back, so the two halves can be set at different times cleanly.
 // ---------------------------------------------------------------------------
 const _gateState = {
-    cam: { cur: 1, total: 0 }, pm:  { cur: 1, total: 0 },
-    bp1: { cur: 1, total: 0 }, bp2: { cur: 1, total: 0 },
+    cam: { cur: 1, total: 0, kind: 'image' },
+    pm:  { cur: 1, total: 0, kind: 'image' },
+    bp1: { cur: 1, total: 0, kind: 'image' },
+    bp2: { cur: 1, total: 0, kind: 'image' },
 };
 
-// total 0 -> ----/---- (empty gate). total 1 -> SINGLE_FR (a lone still: the
-// 0000 sentinel means "no sequence here"). total >= 2 -> the live counts, so
-// any digit in 0001-9999 tells you a TIFF sequence is loaded.
-function formatGateCount(cur, total) {
+// total 0 -> ----/---- (empty gate). A .obj mesh -> OBJ (it is one "frame" in
+// the count, but SINGLE_FR would suggest a still image). total 1 -> SINGLE_FR
+// (a lone still: the 0000 sentinel means "no sequence here"). total >= 2 ->
+// the live counts, so any digit in 0001-9999 tells you a TIFF sequence is
+// loaded.
+function formatGateCount(cur, total, kind) {
     const pad = n => String(Math.max(0, n | 0)).padStart(4, '0');
     if (!total || total <= 0) return '----/----';
+    if (kind === 'obj')       return 'OBJ';
     if (total === 1)          return 'SINGLE_FR';
-    return `${pad(cur)}/${pad(total)}`;
+    return '${pad(cur)}/${pad(total)}';
+}
+
+// Swap a layer's Sweep controls for the mesh controls when it holds a .obj.
+// The group box is found from the gate readout inside its title, so the HTML
+// needs no extra ids. The actual show/hide is pure CSS (.has-obj in style.css)
+function applyLayerKinds(st) {
+    [['pm', st.pm_kind], ['bp1', st.bp1_kind], ['bp2', st.bp2k_kind]].forEach(([key, kind]) => {
+        const gate = document.getElementById('gate_' + key);
+        const box  = gate ? gate.closest('.group-box') : nulll;
+        if (box) box.classList.toggle('has-obj', kind === 'obj');
+    });
 }
 
 function renderGate(key) {
@@ -1724,7 +1740,7 @@ function renderGate(key) {
     const el = document.getElementById('gate_' + key);
     if (!el) return;
     const live = el.querySelector('.gf-live');
-    if (live) live.textContent = formatGateCount(_gateState[key].cur, _gateState[key].total);
+    if (live) live.textContent = formatGateCount(_gateState[key].cur, _gateState[key].total, _gateState[key].kind);
 }
 
 // Totals only - safe to call on every poll, idle or rendering.
@@ -1733,6 +1749,8 @@ function setGateTotals(gates) {
     ['cam', 'pm', 'bp1', 'bp2'].forEach(k => {
         if (gates[k] && typeof gates[k].total === 'number') {
             _gateState[k].total = gates[k].total;
+            // 'kind' only exists for the three source gates, not 'cam'.
+            _gateState[k].kind  = gates[k].kind || 'image';
             renderGate(k);
         }
     });
@@ -1979,6 +1997,8 @@ setInterval(async () => {
         _layerVisibilityFrames.bp1 = st.bp1_frames || 0;
         _layerVisibilityFrames.bp2 = st.bp2_frames || 0;
         refreshLayerVisibility();
+
+        applyLayerKinds(st);
 
         // Gate readouts: totals every tick; currents only mid-render (when the
         // heartbeat is driving them). At idle the currents are owned by the

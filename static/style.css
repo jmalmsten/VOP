@@ -1382,6 +1382,21 @@ body.adm-mode .adm-step-row    { display: flex; }
     margin-top:         4px;
 }
 
+/* Mesh (.obj) control row. Hidden by default; a layer's group box gains
+ * .has-obj (set from main.js) when that layer holds a .obj, which swaps this
+ * row in for the Sweep roe. Selectors are two and three classes deep so they
+ * win over .input-row { display:flex } whatever the file order. */
+.group-box .obj-row {
+    display:        none;
+    margin:         4px;
+}
+.group-box.has-obj .obj-row {
+    display:        flex;
+}
+.group-box.has-obj .sweep-row {
+    display:        none;
+}
+
 /* Vertical gap between successive blocks inside a .group-box.
  * Use this modifier on .input-row / .probe-controls when they sit BELOW 
  * another block (typically a .upload-cluster) inside the same group-box.
@@ -2477,7 +2492,8 @@ body.brk-mode .brk-probe-controls {
 
     /* A bit more air between the new FIT/FILL line and Sweep. The base
      * 4px assumed the buttons sat beside the iputs. */
-    .mags-row .sweep-row {
+    .mags-row .sweep-row,
+    .mags-row .obj-row {
         margin-top:     10px;
     }
 }
