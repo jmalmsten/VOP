@@ -30,7 +30,7 @@ def _line(p1, p2):
 
 def _arc(p1, p2, p3):
     """
-    PARt of the circle through p1, p2, p3 that runs from p1 to p2 WITHOUT
+    Part of the circle through p1, p2, p3 that runs from p1 to p2 WITHOUT
     passing p3. returns None if no sensible circle exists. 
     """
     a = p2 - p1
@@ -38,7 +38,7 @@ def _arc(p1, p2, p3):
     n = np.cross(a, b)                      # normal of the circle's plane
     size = np.linalg.norm(a) * np.linalg.norm(b)
     if size < SAME_SPOT ** 2 or np.linalg.norm(n) < ARC_MIN_SINE * size:
-        return
+        return None
     # Circumcentre of a triangle in 3D.
     centre = p1 + (np.dot(a, a) * np.cross(b, n) +
                    np.dot(b, b) * np.cross(n, a)) / (2.0 * np.dot(n, n))
@@ -52,7 +52,7 @@ def _arc(p1, p2, p3):
 
 
 def _velocity(prev, here, nxt):
-    """Centripedal Catmull-rom velocity at 'here', Centripetal spacing
+    """Centripedal Catmull-rom velocity at 'here'. Centripetal spacing
     (square root of distance) avoids little loops between uneven points."""
     d0 = np.sqrt(np.linalg.norm(here - prev))
     d1 = np.sqrt(np.linalg.norm(nxt  - here))
@@ -62,15 +62,15 @@ def _velocity(prev, here, nxt):
 def _smooth(p0, p1, p2, p3):
     """
     Curve from p1 to p2. p0 / p3 are the outer neighbours, or None where the
-    curve could not flow on (path end, or the neighbour is not Smooth).
+    curve should not flow on (path end, or the neighbour is not Smooth).
     """
     d = np.sqrt(np.linalg.norm(p2 - p1))
     chord = p2 - p1
     m1 = m2 = None
     if p0 is  not None and not _same(p0, p1):
-        m1 = _velocity(p0, p1, p2) * d0
+        m1 = _velocity(p0, p1, p2) * d
     if p3 is not None and not _same(p2, p3):
-        m2 = _velocity(p1, p2, p3) * d0
+        m2 = _velocity(p1, p2, p3) * d
     # A free end gets the tangent that lets the curve relax naturally.
     if m1 is None and m2 is None:
         return _line(p1, p2)
@@ -85,8 +85,8 @@ def _smooth(p0, p1, p2, p3):
                 (-2*s3 + 3*s2) * p2 + (s3 - s2) * m2)
     return curve
 
-class Smear Path: 
-    def __init(self, points, types, weights, allow_arc=True):
+class SmearPath: 
+    def __init__(self, points, types, weights, allow_arc=True):
         """
         points  : one vec3 per sub-key (at least 2)
         types   : 'line' | 'smooth' | 'arc' per sub key
@@ -102,7 +102,7 @@ class Smear Path:
         self.types = list(types[:count])
         if not allow_arc:
             self.types = ['smooth' if t == 'arc' else t for t in self.types]
-        w = np.asarray(weigts[:count], dtype= 'f8')
+        w = np.asarray(weights[:count], dtype= 'f8')
         if np.any(w < 0) or w.sum() <= 0:
             raise ValueError("Smear weights must be 0 or more, and not all 0.")
         # ends[i] = the u value where segment i finishes
@@ -139,9 +139,9 @@ class Smear Path:
             # share one circle, otherwise the next, then the previous point.
             thirds = []
             if after is not None and self.types[after]   == 'arc':
-                thirds. append(self.pts[after + 1])
+                thirds.append(self.pts[after + 1])
             if before is not None and self.types[before] == 'arc':
-                thirds, append(self.pts[before])
+                thirds.append(self.pts[before])
             if after is not None:
                 thirds.append(self.pts[after + 1])
             if before is not None:
@@ -169,7 +169,7 @@ class Smear Path:
         u    = min(max(float(u), 0.0), 1.0)
         live = np.nonzero(self.ends > self.starts)[0]
         i    = next((k for k in live if u < self.ends[k]), live[-1])
-        frac = (u - self.starts[i]) / (self.ends[i] - self.start[i])
+        frac = (u - self.starts[i]) / (self.ends[i] - self.starts[i])
         return int(i), min(float(frac), 1.0)
 
     
@@ -177,6 +177,6 @@ class Smear Path:
         i, frac = self.locate(u)
         dist, s = self.tables[i]
         if dist[-1] > SAME_SPOT:
-            # Convbert "fraction of the distance" into the curve's own s.
+            # Convert "fraction of the distance" into the curve's own s.
             frac = np.interp(frac * dist[-1], dist, s)
         return self.curves[i](frac)
