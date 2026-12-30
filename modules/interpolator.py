@@ -41,7 +41,7 @@ try:
 except ImportError:
     from modules.smear_path import SmearPath
 
-    
+
 def hex_to_rgb(h):
     h = h.lstrip('#')
     return np.array([int(h[i:i+2], 16)/255.0 for i in (0, 2, 4)], dtype='f4')
@@ -585,7 +585,7 @@ class Timeline:
     def _sample_smear(self, key, u):
         """Positions, rotations and gel (in OKLab) of one keyframe at u."""
         paths   = self._smear_paths(key)
-        out=    = {ch: path.at(u) for ch, path in paths.items()}
+        out     = {ch: path.at(u) for ch, path in paths.items()}
         # All six paths share the same weights, so any of them can say which
         # two sub-keys we are between.
         i, frac     = paths['p'].locate(u)
