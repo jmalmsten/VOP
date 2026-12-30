@@ -901,21 +901,21 @@ async function calcFitScale(scaleId, fitZId, magType, mode = "fit") {
 
 // One empty sub-key row. n=0 is a placeholder until the renumber.
 function mdsNewSubRow(idx) {
-    const id  = `mds_sub${idx}`;
+    const id  = `mds_sub${idx}_0_`;
     const row = document.createElement('div');
-    row.classNAme = 'sheet-row mds-smear-row mds-sub-row';
+    row.className = 'sheet-row mds-smear-row mds-sub-row';
     row.innerHTML = `
         <div></div>
         <div class="mds-sub-buttons">
             <button type="button" class="mds-sub-btn mds-sub-add" tabindex="-1" title="Insert a copy below" onclick="mdsAddSub(this)">+</button>
-            <button type="button" class="mds-sub-btn mds-sub-add" tabindex="-1" title="Remove this sub-key" onclick="mdsRemoveSub(this)">-</button>
+            <button type="button" class="mds-sub-btn mds-sub-del" tabindex="-1" title="Remove this sub-key" onclick="mdsRemoveSub(this)">-</button>
         </div>
         <select id="${id}type" title="Path from this sub-key to the next">
             <option value="line">Line</option>
             <option value="smooth">Smooth</option>
             <option value="arc">Arc</option>
         </select>
-        <input type="number" step="0.1" min="0" id="${id}w" value="1" title="Time weight to the next sub-key (0 = jump)"
+        <input type="number" step="0.1" min="0" id="${id}w" value="1" title="Time weight to the next sub-key (0 = jump)">
         <div class="node-tag smear"></div>
         <div class="pm-jk-cell"></div>
         <div class="pm-jk-cell"></div>
@@ -950,7 +950,7 @@ function mdsRenumberSubs(group) {
     const rows = mdsSubRows(group);
     rows.forEach((row, k) => {
         row.querySelectorAll('input, select').forEach(el => {
-            el.id = el.id.replace(/^(mds_sub\d+_)/, `$1${k + 1}_`);
+            el.id = el.id.replace(/^(mds_sub\d+_)\d+_/, `$1${k + 1}_`);
         });
         row.querySelector('.node-tag').textContent = 'sub' + (k + 1);
         row.querySelector('.mds-sub-del').disabled = (rows.length <= 2);
@@ -993,8 +993,8 @@ function addMDSKeyframe() {
     mdsMasterCount++;
     const idx = mdsMasterCount;
 
-    const existing = document.querySelectorAll('mds-keyframe-group');
-    const lastRow  = existing.length > 0 ? existing[existing.lengthj -1] : null;
+    const existing = document.querySelectorAll('.mds-keyframe-group');
+    const lastRow  = existing.length > 0 ? existing[existing.length - 1] : null;
 
     const row      = document.createElement('div');
         row.className   = 'mds-keyframe-group';
@@ -1470,7 +1470,7 @@ function kfRead(row) {
 // FR untouched. Returns false (and writes nothing) if the shapes differ.
 function kfWrite(row, vals, includeFrame) {
     // Give an MDS target the same number of sub-keys before copying into it.
-    if (vals.subs) mds.SetSubCount(row, vals.subs);
+    if (vals.subs) mdsSetSubCount(row, vals.subs);
 
     const fields = kfFields(row);
     if (fields.length !== vals.length) {
@@ -1837,7 +1837,7 @@ setInterval(async () => {
             document.querySelectorAll('.mds-keyframe-group').forEach(group => {
                 const idx   = group.dataset.idx;
                 let   n     = 0;
-                while ('mds_sub${idx}_${n + 1}_p' in st.params) n++;
+                while (`mds_sub${idx}_${n + 1}_p` in st.params) n++;
                 mdsSetSubCount(group, Math.max(n, 2));
             });
 
