@@ -95,7 +95,6 @@ class Timeline:
             'pm_gate': [], 'pm_cam': [], 'pm_stp': [],
             'bp1_gate': [], 'bp1_cam': [], 'bp1_stp': [],
             'bp2_gate': [], 'bp2_cam': [], 'bp2_stp': [],
-            'start_p': [], 'stop_p': [], 'start_r': [], 'stop_r': [],
         }
 
         # MDS only: one entry per main keyframe, holding its list of sub-keys.
@@ -516,8 +515,8 @@ class Timeline:
         
         subs    = []
         n       = 1
-        while f"mds_sub{idx}_{n}_" in job:
-            key     = f"mds_sub{mds_sub}_{n}_"
+        while f"mds_sub{idx}_{n}_p" in job:
+            key     = f"mds_sub{idx}_{n}_"
             kind    = job.get(key +  "type", "line")
             if kind not in ('line', 'smooth', 'arc'):
                 raise ValueError(f"Input '{key}type' is '{kind}'. "
@@ -526,7 +525,7 @@ class Timeline:
             try:
                 weight  = float(raw)
             except (ValueError, TypeError):
-                raise ValueError(f"Input '{key}type' is '{kind}'. "
+                raise ValueError(f"Input '{key}w' contains invalid data: "
                                  f"'{raw}'. Must be a number.")
             sub         = make(key, "", kind, weight)
             sub['c']    = hex_to_rgb(job.get(key + "c_hex", "#ffffff"))
@@ -547,7 +546,7 @@ class Timeline:
         # The last sub-key's weight is unused: no segment leaves it.
         weights = [s['w'] for s in subs[:-1]]
         if min(weights) < 0 or sum(weights) <= 0:
-            raise VAlueError(f"MDS keyframe {idx}: sub-key weights must be 0 "
+            raise ValueError(f"MDS keyframe {idx}: sub-key weights must be 0 "
                              f"or more, and not all 0.")
         return subs
 
