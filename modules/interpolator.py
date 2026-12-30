@@ -576,7 +576,7 @@ class Timeline:
         keys = self.smear_keys
         if frame_num <= keys[0]['f']:
             return keys[0], None, 0.0
-        for a, b in zip(keys, keys[1:_]):
+        for a, b in zip(keys, keys[1:]):
             if a['f'] <= frame_num < b['f']:
                 mix = (frame_num - a['f']) / (b['f'] - a['f'])
                 return a, (b if mix > 0 else None), mix
