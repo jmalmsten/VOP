@@ -34,6 +34,14 @@ Description:    Timeline state evaluation.
 
 import numpy as np
 
+# The engine and vop.py import from inside modules/, the tools scripts
+# import from the repo root, so both spellings have to work.
+try:
+    from smear_path import SmearPath
+except ImportError:
+    from modules.smear_path import SmearPath
+
+    
 def hex_to_rgb(h):
     h = h.lstrip('#')
     return np.array([int(h[i:i+2], 16)/255.0 for i in (0, 2, 4)], dtype='f4')
@@ -88,11 +96,10 @@ class Timeline:
             'bp1_gate': [], 'bp1_cam': [], 'bp1_stp': [],
             'bp2_gate': [], 'bp2_cam': [], 'bp2_stp': [],
             'start_p': [], 'stop_p': [], 'start_r': [], 'stop_r': [],
-            # MDS smear start/stop offsets per bipack layer
-            'start_bp1_p': [], 'stop_bp1_p': [], 'start_bp1_r': [], 'stop_bp1_r': [],
-            'start_bp2_p': [], 'stop_bp2_p': [], 'start_bp2_r': [], 'stop_bp2_r': [],
-            'start_c': [], 'stop_c': [], 'start_cg': [], 'stop_cg': []
         }
+
+        # MDS only: one entry per main keyframe, holding its list of sub-keys.
+        self.smear_keys = []
 
         self.mode = job_data.get('smear_mode', 'SSS').lower()
         if self.mode == 'mds':
@@ -309,29 +316,16 @@ class Timeline:
             self.tracks['bp2_cam'].append({'f': f_val, 'val': parse_cam(f"{prefix}bp2_cam{idx}")})
             self.tracks['bp2_stp'].append({'f': f_val, 'val': parse_stp(f"{prefix}bp2_stp{idx}")})
 
-            # MDS Start/Stop offsets (Ignored during SSS execution)
-            self.tracks['start_p'].append({'f': f_val, 'val': ensure_vec3(job_data.get(f"{prefix}start_p{idx}", "0,0,0"))})
-            self.tracks['stop_p'].append({'f': f_val, 'val': ensure_vec3(job_data.get(f"{prefix}stop_p{idx}", "0,0,0"))})
-            self.tracks['start_r'].append({'f': f_val, 'val': ensure_vec3(job_data.get(f"{prefix}start_r{idx}", "0,0,0"))})
-            self.tracks['stop_r'].append({'f': f_val, 'val': ensure_vec3(job_data.get(f"{prefix}stop_r{idx}", "0,0,0"))})
-            
-            # Per-bipack-layer MDS smear offsets
-            self.tracks['start_bp1_p'].append({'f': f_val, 'val': ensure_vec3(job_data.get(f"{prefix}start_bp1_p{idx}", "0,0,0"))})
-            self.tracks['stop_bp1_p'].append({'f': f_val, 'val': ensure_vec3(job_data.get(f"{prefix}stop_bp1_p{idx}", "0,0,0"))})
-            self.tracks['start_bp1_r'].append({'f': f_val, 'val': ensure_vec3(job_data.get(f"{prefix}start_bp1_r{idx}", "0,0,0"))})
-            self.tracks['stop_bp1_r'].append({'f': f_val, 'val': ensure_vec3(job_data.get(f"{prefix}stop_bp1_r{idx}", "0,0,0"))})
-            self.tracks['start_bp2_p'].append({'f': f_val, 'val': ensure_vec3(job_data.get(f"{prefix}start_bp2_p{idx}", "0,0,0"))})
-            self.tracks['stop_bp2_p'].append({'f': f_val, 'val': ensure_vec3(job_data.get(f"{prefix}stop_bp2_p{idx}", "0,0,0"))})
-            self.tracks['start_bp2_r'].append({'f': f_val, 'val': ensure_vec3(job_data.get(f"{prefix}start_bp2_r{idx}", "0,0,0"))})
-            self.tracks['stop_bp2_r'].append({'f': f_val, 'val': ensure_vec3(job_data.get(f"{prefix}stop_bp2_r{idx}", "0,0,0"))})
-
-            self.tracks['start_c'].append({'f': f_val, 'val': hex_to_rgb(job_data.get(f"{prefix}start_c{idx}_hex", "#ffffff"))})
-            self.tracks['stop_c'].append({'f': f_val, 'val': hex_to_rgb(job_data.get(f"{prefix}stop_c{idx}_hex", "#ffffff"))})
-            self.tracks['start_cg'].append({'f': f_val, 'val': hex_to_rgb(job_data.get(f"{prefix}start_cg{idx}_hex", "#ffffff"))})
-            self.tracks['stop_cg'].append({'f': f_val, 'val': hex_to_rgb(job_data.get(f"{prefix}stop_cg{idx}_hex", "#ffffff"))})
+            # MDS sub-keys are a list per keyframe, so they live outside
+            # self.tracks (which holds one value per keyframe).
+            if self.mode == 'mds':
+                self.smear_keys.append({'f':        f_val,
+                                        'subs':     self._parse_sub_keys(idx),
+                                        'paths':    None})
 
         for track in self.tracks.values():
             track.sort(key=lambda x: x['f'])
+        self.smear_keys.sort(key=lambda x: x['f'])
 
     def _get_interp_mode(self, t):
         """Helper to find if the current interval is set to Smooth ('S') or Linear ('L')"""
@@ -496,70 +490,160 @@ class Timeline:
             'ph': safe_float('ph', 0.5)
         }
 
+    # ------------------------------------------------------------------
+    # MDS sub-keys
+    # ------------------------------------------------------------------
+    def _parse_sub_keys(self, idx):
+        """
+        Read the sub-keys of main keyframe idx from the job data.
+
+        Keys look like 'mds_sub<idx>_<n>_<field>', with n counting 1, 2, 3...
+        in sheet order. Fields: type, w, p, r, bp1_p, bp1_r, bp2_p, bp2_r, 
+        c_hex.
+        """
+        job = self.job
+
+        def make(base, suffix, kind, weight):
+            # base/suffix let the same code read new and old key names.
+            def vec(name):
+                return ensure_vec3(job.get(f"{base}{name}{suffix}", "0,0,0"))
+            return {
+                'type':     kind,           'w':        weight,
+                'p':        vec('p'),       'r':        vec('r'),
+                'bp1_p':    vec('bp1_p'),   'bp1_r':    vec('bp1_r'),
+                'bp2_p':    vec('bp2_p'),   'bp2_r':    vec('bp2_r'),
+            }
+        
+        subs    = []
+        n       = 1
+        while f"mds_sub{idx}_{n}_" in job:
+            key     = f"mds_sub{mds_sub}_{n}_"
+            kind    = job.get(key +  "type", "line")
+            if kind not in ('line', 'smooth', 'arc'):
+                raise ValueError(f"Input '{key}type' is '{kind}'. "
+                                 f"Must be line, smooth or arc.")
+            raw = job.get(key + "w", 1.0)
+            try:
+                weight  = float(raw)
+            except (ValueError, TypeError):
+                raise ValueError(f"Input '{key}type' is '{kind}'. "
+                                 f"'{raw}'. Must be a number.")
+            sub         = make(key, "", kind, weight)
+            sub['c']    = hex_to_rgb(job.get(key + "c_hex", "#ffffff"))
+            subs.append(sub)
+            n   += 1
+        
+        if not subs:
+            # TEMPORARY: the GUI still sends one Start and one Stop row.
+            # Read those as two sub-keys so MDS keeps working until the
+            # sheet is rebuilt. Remove together with the old rows.
+            for end in ('start', 'stop'):
+                sub         = make(f"mds_{end}_", str(idx), 'line', 1.0)
+                sub['c']    = hex_to_rgb(job.get(f"mds_{end}_c{idx}_hex", "#ffffff"))
+                subs.append(sub)
+
+        if len(subs) < 2:
+            raise ValueError(f"MDS keyframe {idx} needs at least 2 sub-keys.")
+        # The last sub-key's weight is unused: no segment leaves it.
+        weights = [s['w'] for s in subs[:-1]]
+        if min(weights) < 0 or sum(weights) <= 0:
+            raise VAlueError(f"MDS keyframe {idx}: sub-key weights must be 0 "
+                             f"or more, and not all 0.")
+        return subs
+
+    def _smear_paths(self, key):
+        """
+        The six SmearPaths (position and rotation for three layers) of one
+        main keyframe. Built on first use and then kept, because this is
+        called for every render during an exposure.
+        """
+        if key['paths'] is None:
+            subs            = key['subs']
+            types           = [s['type'] for s in subs]
+            weights         = [s['w'] for s in subs]
+            key['paths']    = {
+                ch: SmearPath([s[ch] for s in subs], types, weights,
+                              allow_arc=not ch.endswith('r'))
+                for ch in ('p', 'r', 'bp1_p', 'bp1_r', 'bp2_p', 'bp2_r')
+            }
+        return key['paths']
+
+    def _smear_bracket(self, frame_num):
+        """
+        (keyframe A, keyframe B, mix) around frame_num. B is None when A
+        alone applies: on a keyframe, or outside the first/last opne.
+        """
+        keys = self.smear_keys
+        if frame_num <= keys[0]['f']:
+            return keys[0], None, 0.0
+        for a, b in zip(keys, keys[1:_]):
+            if a['f'] <= frame_num < b['f']:
+                mix = (frame_num - a['f']) / (b['f'] - a['f'])
+                return a, (b if mix > 0 else None), mix
+        return keys[-1], None, 0.0
+
+    def _sample_smear(self, key, u):
+        """Positions, rotations and gel (in OKLab) of one keyframe at u."""
+        paths   = self._smear_paths(key)
+        out=    = {ch: path.at(u) for ch, path in paths.items()}
+        # All six paths share the same weights, so any of them can say which
+        # two sub-keys we are between.
+        i, frac     = paths['p'].locate(u)
+        c1          = linear_to_oklab(key['subs'][i]['c'])
+        c2          = linear_to_oklab(key['subs'][i + 1]['c'])
+        out['c'] = c1 + (c2 - c1) * frac
+        return out
+    
+    def mds_is_static(self, frame_num):
+        """
+        True if nothing can change during this exposure: every sub-key in the
+        keyframe(s) involved is identical to the first one. Checkingthe
+        sub-keys themselves cannot miss a loop the way sampling can.
+        """
+        if not self.smear_keys:
+            return True
+        a, b, _ = self._smear_bracket(frame_num)
+        for key in (a, b):
+            if key is None:
+                continue
+            first = key['subs'][0]
+            for sub in key['subs'][1:]:
+                for ch in ('p', 'r', 'bp1_p', 'bp1_r', 'bp2_p', 'bp2_r', 'c'):
+                    if not np.allclose(first[ch], sub[ch], rtol=0.0, atol=1e-6):
+                        return False
+        return True
+    
     def get_mds_state(self, frame_num, t_norm):
-        if not any(self.tracks.values()): return self.get_default_state()
-        
+        if not self.smear_keys: return self.get_default_state()
+
         st_base = self.get_state(frame_num)
-        
-        def safe_val(key, default_arr):
-            v = self._get_val(key, frame_num)
-            return v if v is not None else default_arr
-            
-        def safe_col(key, default_arr):
-            v = self._get_val(key, frame_num, True)
-            return v if v is not None else default_arr
-            
-        start_p    = safe_val('start_p',    np.zeros(3, 'f4'))
-        stop_p     = safe_val('stop_p',     np.zeros(3, 'f4'))
-        start_r    = safe_val('start_r',    np.zeros(3, 'f4'))
-        stop_r     = safe_val('stop_r',     np.zeros(3, 'f4'))
-        # Per-bipack-layer MDS smear offsets. Pulled from the start_bp{N}_* / 
-        # stop_bp{N}_* tracks, which the parser above populated from the UI.
-        start_bp1_p = safe_val('start_bp1_p', np.zeros(3, 'f4'))
-        stop_bp1_p  = safe_val('stop_bp1_p',  np.zeros(3, 'f4'))
-        start_bp1_r = safe_val('start_bp1_r', np.zeros(3, 'f4'))
-        stop_bp1_r  = safe_val('stop_bp1_r',  np.zeros(3, 'f4'))
-        start_bp2_p = safe_val('start_bp2_p', np.zeros(3, 'f4'))
-        stop_bp2_p  = safe_val('stop_bp2_p',  np.zeros(3, 'f4'))
-        start_bp2_r = safe_val('start_bp2_r', np.zeros(3, 'f4'))
-        stop_bp2_r  = safe_val('stop_bp2_r',  np.zeros(3, 'f4'))
 
-        lp     = start_p     + (stop_p     - start_p)     * t_norm
-        lr     = start_r     + (stop_r     - start_r)     * t_norm
-        lbp1_p = start_bp1_p + (stop_bp1_p - start_bp1_p) * t_norm
-        lbp1_r = start_bp1_r + (stop_bp1_r - start_bp1_r) * t_norm
-        lbp2_p = start_bp2_p + (stop_bp2_p - start_bp2_p) * t_norm
-        lbp2_r = start_bp2_r + (stop_bp2_r - start_bp2_r) * t_norm
-        pg_start = safe_col('start_c', np.array([1,1,1],'f4'))
-        pg_stop = safe_col('stop_c', np.array([1,1,1],'f4'))
-        # Smear gel: the start->stop colour animated ACROSS the smear sweep.
-        # Interpolated perceptually in OKLab, then handed back as linear RGB.
-        # (Renamed from pg_val -> pg_smear: it's now only one of two gels.)
-        pg_smear = oklab_to_linear(linear_to_oklab(pg_start) + (linear_to_oklab(pg_stop) - linear_to_oklab(pg_start)) * t_norm)
-
-        # Keyframe-level gel: the MDS master-row PG. get_state() (called as
-        # st_base above) already sampled the 'pg' track into st_base['pg'],
-        # defaulting to white [1,1,1] when unset.
-        pg_keyframe = st_base['pg']
-
-        # Stack the two gels. Two gels in the optical path are transmission
-        # filters in series, so their effect MULTIPLIES per channel: light that
-        # survives the keyframe gel is then filtered again by the smear gel.
-        # Both operands are linear-RGB transmissions in [0,1] (oklab_to_linear
-        # clips), so the product is in-gamut; the clip is belt-and-braces against
-        # any future out-of-gamut colour source. This mirrors the PG*CG gel
-        # multiply the engine already does at exposure time (engine.py:908/1662).
-        pg_val = np.clip(pg_keyframe * pg_smear, 0.0, 1.0)
+        key_a, key_b, mix   = self._smear_bracket(frame_num)
+        smear               = self._sample_smear(key_a, t_norm)
+        if key_b is not None:
+            # Between main keyframe: sample both at the SAME time, then
+            # blend. This is why their sub-keys counts do not need to match.
+            other = self._sample_smear(key_b, t_norm)
+            smear = {ch: smear[ch] + (other[ch] - smear[ch]) * mix
+                     for ch in smear}
         
-        cg_start = safe_col('start_cg', np.array([1,1,1],'f4'))
-        cg_stop = safe_col('stop_cg', np.array([1,1,1],'f4'))
-        cg_val = oklab_to_linear(linear_to_oklab(cg_start) + (linear_to_oklab(cg_stop) - linear_to_oklab(cg_start)) * t_norm)
-        
+        # Two gels in series multiply: the main keyframe PG (from get_state)
+        # and the sub-key PG fading along the smear.
+        pg_val = np.clip(st_base['pg'] * oklab_to_linear(smear['c']), 0.0, 1.0)
+
+        def local(ch):
+            return smear[ch].astype('f4')
+
         return {
-            'p': st_base['p'], 'r': st_base['r'], 'lp': lp, 'lr': lr,
-            'bp1_p': st_base['bp1_p'], 'bp1_r': st_base['bp1_r'], 'lbp1_p': lbp1_p, 'lbp1_r': lbp1_r,
-            'bp2_p': st_base['bp2_p'], 'bp2_r': st_base['bp2_r'], 'lbp2_p': lbp2_p, 'lbp2_r': lbp2_r,
-            'pg': pg_val, 'cg': cg_val, 'exp': st_base['exp'], 'sd': st_base['sd'], 'ph': st_base['ph']
+            'p': st_base['p'],          'r': st_base['r'],
+            'lp': local('p'),           'lr': local('r'),
+            'bp1_p': st_base['bp1_p'],  'bp1_r': st_base['bp1_r'],
+            'lbp1_p': local('bp1_p'),   'lbp1_r': local('bp1_r'),
+            'bp2_p': st_base['bp2_p'],  'bp2_r': st_base['bp2_r'],
+            'lbp2_p': local('bp2_p'),   'lbp2_r': local('bp2_r'),
+            'pg': pg_val.astype('f4'),  'cg': st_base['cg'],
+            'exp': st_base['exp'],      'sd': st_base['sd'], 
+            'ph': st_base['ph']
         }
     
     def get_dre_state(self, frame_num):
