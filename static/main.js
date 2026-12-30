@@ -954,6 +954,9 @@ function mdsRenumberSubs(group) {
         });
         row.querySelector('.node-tag').textContent = 'sub' + (k + 1);
         row.querySelector('.mds-sub-del').disabled = (rows.length <= 2);
+        // No path leaves the last sub-key, so grey out its menu and weight.
+        const isLast = (k === rows.length - 1);
+        row.querySelectorAll('select, input[type="number"]').forEach(el => el.disabled = isLast);
     });
 }
 

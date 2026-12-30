@@ -1040,7 +1040,7 @@ body.adm-mode .adm-step-row    { display: flex; }
  * the first <select> elements to live inside a .c-box, and without
  * this they fell through to the browser's default white widget while
  * every .const-group select (Cam Res etc.) was already dark-themed. */
-.c-box input, .c-box select { 
+.c-box input, .c-box select, .sheet-row select { 
     width:              100%; 
     background:         var(--bg-input-field);
     border:             1px solid var(--border-color); 
@@ -1057,7 +1057,7 @@ body.adm-mode .adm-step-row    { display: flex; }
 .const-group select:focus,
 .c-box input:focus,
 .c-box select:focus,
-.sheet-row input:focus,
+.sheet-row input:focus select:focus,
 .probe-input:focus {
     outline:        none;
     border-color:   var(--color-accent);
@@ -2507,25 +2507,63 @@ body.brk-mode .brk-probe-controls {
 
 /* MDS sub-key rows: the path menu and the small "+" / "-" buttons. */
 .mds-sub-row select {
-    width:      100%;
-    font-size:  0.7em;
+    width:              100%;
+    font-size:          0.7em;
+}
+
+/* The unused menu and weight on the last sub-key. */
+.mds-sub-row select:disabled,
+.mds-sub-row input:disabled {
+    opacity:            0.3;
 }
 
 .mds-sub-buttons {
     display:            flex;
     justify-content:    flex-end;
-    gap:                4px;
+    align-items:        center;
+    gap:                6px;
 }
 
-.mds-sub-btn {
-    width:      24px;
-    background: var(--bg-input-field);
-    color:      var(--text-primary);
-    border:     1px solid var(--border-color);
-    cursor:     pointer;
+/* Matches the 14px outlined gutter buttons of the master keys. */
+.vop-sheet .mds-sub-btn {
+    box-sizing:         border-box;
+    width:              14px;
+    height:             14px;
+    margin:             0;
+    padding:            0;
+    font-family:        sans-serif;
+    font-size:          10px;
+    font-weight:        bold;
+    line-height:        12px;
+    text-align:         center;
+    background:         transparent;
+    border-radius:      var(--radius-small);
+    cursor:             pointer;
 }
 
-.mds-sub-btn:disabled {
-    opacity:    0.3;
-    cursor:     default;
+/* "+" is cyan, like the master key's "+". */
+.vop-sheet .mds-sub-add {
+    color:              rgba(0, 170, 221, 0.6);
+    border:             1px solid rgba(0, 170, 221, 0.35);
+}
+
+.vop-sheet .mds-sub-add:hover {
+    color:              var(--color-accent);
+    border-color:       var(--color-accent);
+}
+
+/* "-" is red, like the master key's "X": destructive. */
+.vop-sheet .mds-sub-del {
+    color:              rgba(220, 60, 60, 0.65);
+    border:             1px solid rgba(220, 60, 60, 0.4);
+}
+
+.vop-sheet .mds-sub-del:hover {
+    color:              #ff5050;
+    border-color:       #ff5050;
+}
+
+.vop-sheet .mds-sub-btn:disabled {
+    opacity:            0.3;
+    cursor:             default;
 }
