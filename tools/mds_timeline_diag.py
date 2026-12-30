@@ -19,12 +19,6 @@ def show(title, tl, frame):
         print(f"  u={u:<5} pos=({x:6.3f},{y:6.3f})  pg=({r:.2f},{g:.2f},{b:.2f})")
 
 
-# 1. What today's GUI sends: one Start and one Stop row.
-old = {'smear_mode': 'MDS', 'mds_f1': '1',
-       'mds_start_p1': '0,0,0', 'mds_stop_p1': '1,0,0',
-       'mds_start_c1_hex': '#ff0000', 'mds_stop_c1_hex': '#0000ff'}
-show("Old Start/Stop keys", Timeline(old), 1)
-
 # 2. Three sub-keys on frame 1, two on frame 11.
 new = {'smear_mode': 'MDS', 'mds_f1': '1', 'mds_f2': '11'}
 
@@ -48,5 +42,6 @@ show("Straight path", tl, 11)
 show("Halfway blend", tl, 6)
 
 # 3. Nothing moves: must report static=True.
-still = {'smear_mode': 'MDS', 'mds_f1': '1'}
+still = {'smear_mode': 'MDS', 'mds_f1': '1',
+         'mds_sub1_1_p': '0,0,0', 'mds_sub1_2_p': '0,0,0'}
 show("Still", Timeline(still), 1)

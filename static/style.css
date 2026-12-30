@@ -1811,7 +1811,7 @@ body.ssc-on.ssc-custom .ssc-custom-row {
 
 .mds-header, .mds-master-row, .mds-smear-row {
     display:                    grid;
-    grid-template-columns:      25px 90px 40px 25px 70px
+    grid-template-columns:      25px 90px 65px 45px 70px
                                 var(--col-pm-jk) var(--col-bp1-jk) var(--col-bp2-jk)
                                 var(--col-pm-sp) var(--col-bp1-sp) var(--col-bp2-sp)
                                 35px 35px 70px 35px 30px;
@@ -2503,4 +2503,29 @@ body.brk-mode .brk-probe-controls {
     display:                grid;
     grid-template-columns:  repeat(3, 1fr);
     gap:                    0.5rem;
+}
+
+/* MDS sub-key rows: the path menu and the small "+" / "-" buttons. */
+.mds-sub-row select {
+    width:      100%;
+    font-size:  0.7em;
+}
+
+.mds-sub-buttons {
+    display:            flex;
+    justify-content:    flex-end;
+    gap:                4px;
+}
+
+.mds-sub-btn {
+    width:      24px;
+    background: var(--bg-input-field);
+    color:      var(--text-primary);
+    border:     1px solid var(--border-color);
+    cursor:     pointer;
+}
+
+.mds-sub-btn:disabled {
+    opacity:    0.3;
+    cursor:     default;
 }

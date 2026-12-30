@@ -890,193 +890,161 @@ async function calcFitScale(scaleId, fitZId, magType, mode = "fit") {
     }
 }
 
+/* ============================================================
+   MDS SUB-KEYS
+   ------------------------------------------------------------
+   Every MDS keyframe is one master row plus 2 or more sub-key
+   rows. Field ids are mds_sub<keyframe>_<n>_<field>, with n
+   counting 1, 2, 3... without gaps (the interpolator stops at
+   the first gap), so we renumber after every add or remove.
+   ============================================================ */
+
+// One empty sub-key row. n=0 is a placeholder until the renumber.
+function mdsNewSubRow(idx) {
+    const id  = `mds_sub${idx}`;
+    const row = document.createElement('div');
+    row.classNAme = 'sheet-row mds-smear-row mds-sub-row';
+    row.innerHTML = `
+        <div></div>
+        <div class="mds-sub-buttons">
+            <button type="button" class="mds-sub-btn mds-sub-add" tabindex="-1" title="Insert a copy below" onclick="mdsAddSub(this)">+</button>
+            <button type="button" class="mds-sub-btn mds-sub-add" tabindex="-1" title="Remove this sub-key" onclick="mdsRemoveSub(this)">-</button>
+        </div>
+        <select id="${id}type" title="Path from this sub-key to the next">
+            <option value="line">Line</option>
+            <option value="smooth">Smooth</option>
+            <option value="arc">Arc</option>
+        </select>
+        <input type="number" step="0.1" min="0" id="${id}w" value="1" title="Time weight to the next sub-key (0 = jump)"
+        <div class="node-tag smear"></div>
+        <div class="pm-jk-cell"></div>
+        <div class="pm-jk-cell"></div>
+        <div class="pm-jk-cell"></div>
+        <div class="bp1-jk-cell"></div>
+        <div class="bp1-jk-cell"></div>
+        <div class="bp1-jk-cell"></div>
+        <div class="bp2-jk-cell"></div>
+        <div class="bp2-jk-cell"></div>
+        <div class="bp2-jk-cell"></div>
+        <input id="${id}p"     value="0,0,0" class="pm-spatial-cell">
+        <input id="${id}r"     value="0,0,0" class="pm-spatial-cell">
+        <input id="${id}bp1_p" value="0,0,0" class="bp1-spatial-cell bp1-input">
+        <input id="${id}bp1_r" value="0,0,0" class="bp1-spatial-cell bp1-input">
+        <input id="${id}bp2_p" value="0,0,0" class="bp2-spatial-cell bp2-input">
+        <input id="${id}bp2_r" value="0,0,0" class="bp2-spatial-cell bp2-input">
+        <input type="color" id="${id}c" value="#ffffff" onchange="updateHex(this, this.nextElementSibling.id)">
+        <input type="hidden" id="${id}c_hex" value="#ffffff">
+        <div></div>
+        <div></div>
+        <div></div>`;
+    return row;
+}
+
+//The sub-key rows of one keyframe group, top to bottom.
+function mdsSubRows(group) {
+    return Array.from(group.querySelectorAll(':scope > .mds-sub-row'));
+}
+
+// Make ids and labels read 1, 2, 3... and lock "-" at the sub-key minimum.
+function mdsRenumberSubs(group) {
+    const rows = mdsSubRows(group);
+    rows.forEach((row, k) => {
+        row.querySelectorAll('input, select').forEach(el => {
+            el.id = el.id.replace(/^(mds_sub\d+_)/, `$1${k + 1}_`);
+        });
+        row.querySelector('.node-tag').textContent = 'sub' + (k + 1);
+        row.querySelector('.mds-sub-del').disabled = (rows.length <= 2);
+    });
+}
+
+// Add or remove rows at the bottom until the group has 'count' sub-keys.
+function mdsSetSubCount(group, count) {
+    const idx       = group.dataset.idx;
+    const divider   = group.querySelector(':scope > hr');
+    let rows        = mdsSubRows(group);
+    for (let n = rows.length; n < count; n++) group.insertBefore(mdsNewSubRow(idx), divider);
+    rows.slice(count).forEach(row => row.remove());
+    mdsRenumberSubs(group);
+}
+
+// "+" on a sub-key row: a copy of that row, directly below it.
+function mdsAddSub(btn) {
+    const src   = btn.closest('.mds-sub-row');
+    const group = src.parentElement;
+    const copy  = mdsNewSubRow(group.dataset.idx);
+    const from  = src.querySelectorAll('input, select');
+    copy.querySelectorAll('input, select').forEach((el, n) => el.value = from[n].value);
+    src.after(copy);
+    mdsRenumberSubs(group);
+    saveJob();
+}
+
+// "-" on a sub-key row.
+function mdsRemoveSub(btn) {
+    const row   = btn.closest('.mds-sub-row');
+    const group = row.parentElement;
+    if (mdsSubRows(group).length <= 2) return;
+    row.remove();
+    mdsRenumberSubs(group);
+    saveJob();
+}
+
 function addMDSKeyframe() {
-    mdsMasterCount++; 
+    mdsMasterCount++;
     const idx = mdsMasterCount;
 
-    const existingRows = document.querySelectorAll('.mds-keyframe-group');
-    const lastRow = existingRows.length > 0 ? existingRows[existingRows.length - 1] : null;
-    // Default baseline. One block per layer for clarity. PM keeps its original
-    // unsuffixed key names ('p', 'r', 'sp', 'sr', 'ep', 'er', 'pm_gate' etc.)
-    // because PM was never asymmetric; only BP got numbered. BP1 inherits the
-    // shape of the old single-BP defaults but with 'bp1_' / 'sbp1_' / 'ebp1_'
-    // prefixes; BP2 is new and parallel.
-    let vals = {
-        m: "S", crn: false,
-        // Master row spatial defaults
-        p: "0,0,-1.0", r: "0,0,0",
-        bp1_p: "0,0,-1.0", bp1_r: "0,0,0",
-        bp2_p: "0,0,-1.0", bp2_r: "0,0,0",
-        // Light + exposure
-        c: "#ffffff", cg: "#ffffff", exp: "1.0", f: 1,
-        // JK Printer defaults: empty gate (no anchor, just continue), 1:1 playback rate
-        pm_gate: "",  pm_cam: "1",  pm_stp: "1",
-        bp1_gate: "", bp1_cam: "1", bp1_stp: "1",
-        bp2_gate: "", bp2_cam: "1", bp2_stp: "1",
-        // Smear START row offsets (one set per layer)
-        sp: "0,0,0", sr: "0,0,0",
-        sbp1_p: "0,0,0", sbp1_r: "0,0,0",
-        sbp2_p: "0,0,0", sbp2_r: "0,0,0",
-        sc: "#ffffff", scg: "#ffffff",
-        // Smear STOP row offsets (one set per layer)
-        ep: "0,0,0", er: "0,0,0",
-        ebp1_p: "0,0,0", ebp1_r: "0,0,0",
-        ebp2_p: "0,0,0", ebp2_r: "0,0,0",
-        ec: "#ffffff", ecg: "#ffffff"
-    };
+    const existing = document.querySelectorAll('mds-keyframe-group');
+    const lastRow  = existing.length > 0 ? existing[existing.lengthj -1] : null;
 
-    if (lastRow) {
-        // Scraper helpers: look up by selector inside the previous row's DOM
-        const getV = (sel) => { const el = lastRow.querySelector(sel); return el ? el.value : ""; };
-        const getC = (sel) => { const el = lastRow.querySelector(sel); return el ? el.checked : false; };
-        
-        // The previous-row scrape now uses explicit per-layer class hooks 
-        // (.bp1-input, .bp2-input) rather than the old :not([id*="bp"]) trick.
-        // The class-hook approach is clearer and also future-proof - adding a 
-        // BP3 wouldn't break PM scrapes the way an [id*="bp"] filter eventually 
-        // would once we run out of letters to negate on.
-        vals = {
-            m: getV('.mds-master-row select'),
-            crn: getC('.mds-master-row input[type="checkbox"]'),
-            // PM spatial - master row. The :not([id^="mds_pm_"]) excludes 
-            // mds_pm_gate / mds_pm_cam / mds_pm_stp from accidentally being 
-            // picked up by [id^="mds_p"] (which would otherwise match the 
-            // 'pm_' prefix because "mds_p" is a prefix of "mds_pm_").
-            p: getV('.mds-master-row input[id^="mds_p"]:not([id^="mds_pm_"]):not([id^="mds_bp1_"]):not([id^="mds_bp2_"])'),
-            r: getV('.mds-master-row input[id^="mds_r"]:not([id^="mds_bp1_"]):not([id^="mds_bp2_"])'),
-            // BP1/BP2 spatial - master row
-            bp1_p: getV('.mds-master-row .bp1-input[id*="_p"]'),
-            bp1_r: getV('.mds-master-row .bp1-input[id*="_r"]'),
-            bp2_p: getV('.mds-master-row .bp2-input[id*="_p"]'),
-            bp2_r: getV('.mds-master-row .bp2-input[id*="_r"]'),
-            // Color selectors: Targets hidden hex fields within specific row types
-            c: getV('.mds-master-row input[id^="mds_c"]:not([id*="cg"])[id$="_hex"]'),
-            cg: getV('.mds-master-row input[id^="mds_cg"][id$="_hex"]'),
-            exp: getV('.mds-master-row input[id*="mds_s"]'),
-            f: parseInt(getV('.mds-master-row input[id*="_f"]')) + 1,
-            
-            // Smear START scrapes (one block per layer)
-            sp: getV('.mds-smear-row:nth-child(2) input[id^="mds_start_p"]:not(.bp1-input):not(.bp2-input)'),
-            sr: getV('.mds-smear-row:nth-child(2) input[id^="mds_start_r"]:not(.bp1-input):not(.bp2-input)'),
-            sbp1_p: getV('.mds-smear-row:nth-child(2) .bp1-input[id*="_p"]'),
-            sbp1_r: getV('.mds-smear-row:nth-child(2) .bp1-input[id*="_r"]'),
-            sbp2_p: getV('.mds-smear-row:nth-child(2) .bp2-input[id*="_p"]'),
-            sbp2_r: getV('.mds-smear-row:nth-child(2) .bp2-input[id*="_r"]'),
-            sc: getV('.mds-smear-row:nth-child(2) input[id*="_c"][id$="_hex"]:not([id*="cg"])'),
-            scg: getV('.mds-smear-row:nth-child(2) input[id*="_cg"][id$="_hex"]'),
-
-            // Smear STOP scrapes (one block per layer)
-            ep: getV('.mds-smear-row:nth-child(3) input[id^="mds_stop_p"]:not(.bp1-input):not(.bp2-input)'),
-            er: getV('.mds-smear-row:nth-child(3) input[id^="mds_stop_r"]:not(.bp1-input):not(.bp2-input)'),
-            ebp1_p: getV('.mds-smear-row:nth-child(3) .bp1-input[id*="_p"]'),
-            ebp1_r: getV('.mds-smear-row:nth-child(3) .bp1-input[id*="_r"]'),
-            ebp2_p: getV('.mds-smear-row:nth-child(3) .bp2-input[id*="_p"]'),
-            ebp2_r: getV('.mds-smear-row:nth-child(3) .bp2-input[id*="_r"]'),
-            ec: getV('.mds-smear-row:nth-child(3) input[id*="_c"][id$="_hex"]:not([id*="cg"])'),
-            ecg: getV('.mds-smear-row:nth-child(3) input[id*="_cg"][id$="_hex"]'),
-            // JK Printer scrape from previous row.
-            // GATE: always blank on a NEW keyframe, even if the previous row anchored.
-            //       Anchoring on every keyframe would prevent the playhead from
-            //       accumulating the user's intended CAM:STP advancement between them.
-            // CAM/STP: copy from the previous row so the chosen rate continues by default.
-            pm_gate: "",
-            pm_cam: getV('.mds-master-row input[id^="mds_pm_cam"]') || "1",
-            pm_stp: getV('.mds-master-row input[id^="mds_pm_stp"]') || "1",
-            bp1_gate: "",
-            bp1_cam: getV('.mds-master-row input[id^="mds_bp1_cam"]') || "1",
-            bp1_stp: getV('.mds-master-row input[id^="mds_bp1_stp"]') || "1",
-            bp2_gate: "",
-            bp2_cam: getV('.mds-master-row input[id^="mds_bp2_cam"]') || "1",
-            bp2_stp: getV('.mds-master-row input[id^="mds_bp2_stp"]') || "1"
-        };
-    }
-
-    const body = document.getElementById('mds_sheet_body');
-    const row = document.createElement('div');
-    row.className = 'mds-keyframe-group';
-    row.innerHTML = `
+    const row      = document.createElement('div');
+        row.className   = 'mds-keyframe-group';
+        row.dataset.idx = idx;   // the keyframe number used in the sub-key ids
+        row.innerHTML   = `
         <div class="sheet-row mds-master-row">
             <div class="row-num">?</div>
-            <input type="number" id="mds_f${idx}" value="${vals.f}">
-            <select id="mds_m${idx}"><option value="S" ${vals.m==='S'?'selected':''}>S</option><option value="L" ${vals.m==='L'?'selected':''}>L</option></select>
-            <input type="checkbox" id="mds_crn${idx}" ${vals.crn?'checked':''}>
+            <input type="number" id="mds_f${idx}" value="1">
+            <div></div>
+            <div></div>
             <div class="node-tag master">MST</div>
-            <!-- JK printer inputs per layer. Each block of three (gate, cam, stp) is gated 
-                 by its layer's pm-jk-cell / bp1-jk-cell / bp2-jk-cell class so CSS can 
+            <!-- JK printer inputs per layer. Each block of three (gate, cam, stp) is gated
+                 by its layer's pm-jk-cell / bp1-jk-cell / bp2-jk-cell class so CSS can
                  collapse it when the corresponding layer is absent or disabled. -->
-            <input type="number" step="1"           id="mds_pm_gate${idx}"  value="${vals.pm_gate}"  class="pm-jk-cell jk-input" placeholder="—">
-            <input type="number" step="1" min="1"   id="mds_pm_cam${idx}"   value="${vals.pm_cam}"   class="pm-jk-cell jk-input">
-            <input type="number" step="1"           id="mds_pm_stp${idx}"   value="${vals.pm_stp}"   class="pm-jk-cell jk-input">
-            <input type="number" step="1"           id="mds_bp1_gate${idx}" value="${vals.bp1_gate}" class="bp1-jk-cell jk-input bp1-input" placeholder="—">
-            <input type="number" step="1" min="1"   id="mds_bp1_cam${idx}"  value="${vals.bp1_cam}"  class="bp1-jk-cell jk-input bp1-input">
-            <input type="number" step="1"           id="mds_bp1_stp${idx}"  value="${vals.bp1_stp}"  class="bp1-jk-cell jk-input bp1-input">
-            <input type="number" step="1"           id="mds_bp2_gate${idx}" value="${vals.bp2_gate}" class="bp2-jk-cell jk-input bp2-input" placeholder="—">
-            <input type="number" step="1" min="1"   id="mds_bp2_cam${idx}"  value="${vals.bp2_cam}"  class="bp2-jk-cell jk-input bp2-input">
-            <input type="number" step="1"           id="mds_bp2_stp${idx}"  value="${vals.bp2_stp}"  class="bp2-jk-cell jk-input bp2-input">
-            <input id="mds_p${idx}"     value="${vals.p}"     class="pm-spatial-cell">
-            <input id="mds_r${idx}"     value="${vals.r}"     class="pm-spatial-cell">
-            <input id="mds_bp1_p${idx}" value="${vals.bp1_p}" class="bp1-spatial-cell bp1-input">
-            <input id="mds_bp1_r${idx}" value="${vals.bp1_r}" class="bp1-spatial-cell bp1-input">
-            <input id="mds_bp2_p${idx}" value="${vals.bp2_p}" class="bp2-spatial-cell bp2-input">
-            <input id="mds_bp2_r${idx}" value="${vals.bp2_r}" class="bp2-spatial-cell bp2-input">
-            <input type="color" id="mds_c${idx}" value="${vals.c}" onchange="updateHex(this, 'mds_c${idx}_hex')">
-            <input type="hidden" id="mds_c${idx}_hex" value="${vals.c}">
-            <input type="color" id="mds_cg${idx}" value="${vals.cg}" onchange="updateHex(this, 'mds_cg${idx}_hex')">
-            <input type="hidden" id="mds_cg${idx}_hex" value="${vals.cg}">
-            <input type="number" step="0.1" id="mds_s${idx}" value="${vals.exp}">
+            <input type="number" step="1"         id="mds_pm_gate${idx}"  value=""  class="pm-jk-cell jk-input" placeholder="—">
+            <input type="number" step="1" min="1" id="mds_pm_cam${idx}"   value="1" class="pm-jk-cell jk-input">
+            <input type="number" step="1"         id="mds_pm_stp${idx}"   value="1" class="pm-jk-cell jk-input">
+            <input type="number" step="1"         id="mds_bp1_gate${idx}" value=""  class="bp1-jk-cell jk-input bp1-input" placeholder="—">
+            <input type="number" step="1" min="1" id="mds_bp1_cam${idx}"  value="1" class="bp1-jk-cell jk-input bp1-input">
+            <input type="number" step="1"         id="mds_bp1_stp${idx}"  value="1" class="bp1-jk-cell jk-input bp1-input">
+            <input type="number" step="1"         id="mds_bp2_gate${idx}" value=""  class="bp2-jk-cell jk-input bp2-input" placeholder="—">
+            <input type="number" step="1" min="1" id="mds_bp2_cam${idx}"  value="1" class="bp2-jk-cell jk-input bp2-input">
+            <input type="number" step="1"         id="mds_bp2_stp${idx}"  value="1" class="bp2-jk-cell jk-input bp2-input">
+            <input id="mds_p${idx}"     value="0,0,-1.0" class="pm-spatial-cell">
+            <input id="mds_r${idx}"     value="0,0,0"    class="pm-spatial-cell">
+            <input id="mds_bp1_p${idx}" value="0,0,-1.0" class="bp1-spatial-cell bp1-input">
+            <input id="mds_bp1_r${idx}" value="0,0,0"    class="bp1-spatial-cell bp1-input">
+            <input id="mds_bp2_p${idx}" value="0,0,-1.0" class="bp2-spatial-cell bp2-input">
+            <input id="mds_bp2_r${idx}" value="0,0,0"    class="bp2-spatial-cell bp2-input">
+            <input type="color" id="mds_c${idx}" value="#ffffff" onchange="updateHex(this, 'mds_c${idx}_hex')">
+            <input type="hidden" id="mds_c${idx}_hex" value="#ffffff">
+            <input type="color" id="mds_cg${idx}" value="#ffffff" onchange="updateHex(this, 'mds_cg${idx}_hex')">
+            <input type="hidden" id="mds_cg${idx}_hex" value="#ffffff">
+            <input type="number" step="0.1" id="mds_s${idx}" value="1.0">
             <button class="del-btn" onclick="this.parentElement.parentElement.remove(); reindexMDS(); saveJob();">X</button>
         </div>
-        <div class="sheet-row mds-smear-row">
-            <div></div><div></div><div></div><div></div>
-            <div class="node-tag smear">STRT</div>
-            <div class="pm-jk-cell"></div>
-            <div class="pm-jk-cell"></div>
-            <div class="pm-jk-cell"></div>
-            <div class="bp1-jk-cell"></div>
-            <div class="bp1-jk-cell"></div>
-            <div class="bp1-jk-cell"></div>
-            <div class="bp2-jk-cell"></div>
-            <div class="bp2-jk-cell"></div>
-            <div class="bp2-jk-cell"></div>
-            <input id="mds_start_p${idx}"     value="${vals.sp}"     class="pm-spatial-cell">
-            <input id="mds_start_r${idx}"     value="${vals.sr}"     class="pm-spatial-cell">
-            <input id="mds_start_bp1_p${idx}" value="${vals.sbp1_p}" class="bp1-spatial-cell bp1-input">
-            <input id="mds_start_bp1_r${idx}" value="${vals.sbp1_r}" class="bp1-spatial-cell bp1-input">
-            <input id="mds_start_bp2_p${idx}" value="${vals.sbp2_p}" class="bp2-spatial-cell bp2-input">
-            <input id="mds_start_bp2_r${idx}" value="${vals.sbp2_r}" class="bp2-spatial-cell bp2-input">
-            <input type="color" id="mds_start_c${idx}" value="${vals.sc}" onchange="updateHex(this, 'mds_start_c${idx}_hex')">
-            <input type="hidden" id="mds_start_c${idx}_hex" value="${vals.sc}">
-            <div></div>
-            <div></div>
-            <div></div>
-        </div>
-        <div class="sheet-row mds-smear-row">
-            <div></div><div></div><div></div><div></div>
-            <div class="node-tag smear">STOP</div>
-            <div class="pm-jk-cell"></div>
-            <div class="pm-jk-cell"></div>
-            <div class="pm-jk-cell"></div>
-            <div class="bp1-jk-cell"></div>
-            <div class="bp1-jk-cell"></div>
-            <div class="bp1-jk-cell"></div>
-            <div class="bp2-jk-cell"></div>
-            <div class="bp2-jk-cell"></div>
-            <div class="bp2-jk-cell"></div>
-            <input id="mds_stop_p${idx}"     value="${vals.ep}"     class="pm-spatial-cell">
-            <input id="mds_stop_r${idx}"     value="${vals.er}"     class="pm-spatial-cell">
-            <input id="mds_stop_bp1_p${idx}" value="${vals.ebp1_p}" class="bp1-spatial-cell bp1-input">
-            <input id="mds_stop_bp1_r${idx}" value="${vals.ebp1_r}" class="bp1-spatial-cell bp1-input">
-            <input id="mds_stop_bp2_p${idx}" value="${vals.ebp2_p}" class="bp2-spatial-cell bp2-input">
-            <input id="mds_stop_bp2_r${idx}" value="${vals.ebp2_r}" class="bp2-spatial-cell bp2-input">
-            <input type="color" id="mds_stop_c${idx}" value="${vals.ec}" onchange="updateHex(this, 'mds_stop_c${idx}_hex')">
-            <input type="hidden" id="mds_stop_c${idx}_hex" value="${vals.ec}">
-            <div></div>
-            <div></div>
-            <div></div>
-        </div>
         <hr class="section-divider">`;
-    body.appendChild(row);
-    kfDecorateRow(row); // btn +  "+" button in the left gutter
+    document.getElementById('mds_sheet_body').appendChild(row);
+    mdsSetSubCount(row, 2);
+
+    // A new keyframe starts as a copy of the last one, sub-keys included.
+    if (lastRow) {
+        kfWrite(row, kfRead(lastRow), true);
+        const get = (id) => document.getElementById(id);
+        get(`mds_f${idx}`).value = (parseInt(lastRow.querySelector('input[id^="mds_f"]').value, 10) || 0) + 1;
+        // GATE stays blank so a copied anchor cannot reset the playhead.
+        ['pm', 'bp1', 'bp2'].forEach(layer => get(`mds_${layer}_gate${idx}`).value = '');
+    }
+
+    kfDecorateRow(row); // "M" and "+" buttons in the left gutter
     reindexMDS();
 }
 
@@ -1492,12 +1460,18 @@ function kfFrameField(row) {
 
 // Snapshot of a row's values (checkboxes give true/false, the rest text).
 function kfRead(row) {
-    return kfFields(row).map(el => (el.type === 'checkbox') ? el.checked : el.value);
+    const vals = kfFields(row).map(el => (el.type === 'checkbox') ? el.checked : el.value);
+    // MDS keyframes differ in size, so remember how many sub-keys this one has.
+    vals.subs = row.querySelectorAll('.mds-sub-row').length;
+    return vals;
 }
 
 // Write a snapshot back into a row. includeFrame=false leaves the row's own
 // FR untouched. Returns false (and writes nothing) if the shapes differ.
 function kfWrite(row, vals, includeFrame) {
+    // Give an MDS target the same number of sub-keys before copying into it.
+    if (vals.subs) mds.SetSubCount(row, vals.subs);
+
     const fields = kfFields(row);
     if (fields.length !== vals.length) {
         console.error('[VOP UI] keyframe rows differ in shape, refusing to copy');
@@ -1858,6 +1832,14 @@ setInterval(async () => {
             dropFillers('.brk-keyframe-row', 'brk_f', savedIds.brk);
             dropFillers('.dre-keyframe-row', 'dre_f', savedIds.dre);
             reindexMDS(); reindexSSS(); // fix the visible row numbers.
+
+            // Give every MDS keyframe as many sub-key rows as the job holds.
+            document.querySelectorAll('.mds-keyframe-group').forEach(group => {
+                const idx   = group.dataset.idx;
+                let   n     = 0;
+                while ('mds_sub${idx}_${n + 1}_p' in st.params) n++;
+                mdsSetSubCount(group, Math.max(n, 2));
+            });
 
             // 4. Now that the input fields exist, hydrate them with the saved values
             for (const [k, v] of Object.entries(st.params)) {

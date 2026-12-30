@@ -532,15 +532,6 @@ class Timeline:
             subs.append(sub)
             n   += 1
         
-        if not subs:
-            # TEMPORARY: the GUI still sends one Start and one Stop row.
-            # Read those as two sub-keys so MDS keeps working until the
-            # sheet is rebuilt. Remove together with the old rows.
-            for end in ('start', 'stop'):
-                sub         = make(f"mds_{end}_", str(idx), 'line', 1.0)
-                sub['c']    = hex_to_rgb(job.get(f"mds_{end}_c{idx}_hex", "#ffffff"))
-                subs.append(sub)
-
         if len(subs) < 2:
             raise ValueError(f"MDS keyframe {idx} needs at least 2 sub-keys.")
         # The last sub-key's weight is unused: no segment leaves it.
