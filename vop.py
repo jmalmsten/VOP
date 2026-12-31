@@ -2350,11 +2350,17 @@ if __name__ == '__main__':
         with open("/tmp/vop_ip.json", 'w') as f:
             json.dump({'ip': ip_addr, 'port': port}, f)
     except OSError as e:
-        print(f"[VOP SERVER] Could not publish IP info: {e}")
+    
+    
+    print(f"[VOP SERVER] Could not publish IP info: {e}")
+    # journald silently drops empty (or whitespace-only) lines.
+    # A non-breaking space (U+00A0) looks blank, but journald treats it
+    # as a real character, so the line survives into the log.
+    BLANK = "\u00a0"
 
-    print("\n" + "="*60)
-    print("\n")
-    print("\n")
+    print("BLANK" + "="*60)
+    print("BLANK")
+    print("BLANK")
     print(f"        VVVVVVV     VVVVVVVV OOOO  OO   PPPPPPPPPPPPPP")
     print(f"          VVVV        VVVV  OOOO  OOOO    PPPP     PPPP")
     print(f"           VVVV      VVVV  OOOO    OOOO   PPPP    PPPP")
@@ -2363,20 +2369,20 @@ if __name__ == '__main__':
     print(f"              VVVV  VV    OOOO     OOOO   P  P")
     print(f"               VVVV        OOOO   OOOO    PPPP")
     print(f"             VVVVVVVVVV     OOOOO  OO   PPPPPPPP")
-    print("\n")
+    print("BLANK")
     print(f"        ---------------------------------------------------")
     print(f"               Video          Optical       Printer")
-    print("\n")
-    print("\n")
+    print("BLANK")
+    print("BLANK")
     print(f"            'Enabling Modern animators to do in hours")
     print(f"                    What they previously could do in minutes!'")
     print(f"                                                   - Johan Malmsten")
-    print("\n")
-    print("\n")
+    print("BLANK")
+    print("BLANK")
     print(f" VOP Server is online.")
     print(f" Status: Waiting for jobs")
     print(f" WebGUI: http://{ip_addr}:{port}")
-    print("="*60 + "\n" )
+    print("="*60 + "BLANK" )
 
     # Boot the persistent engine daemon before opening the web socket
     ensure_engine_running()
