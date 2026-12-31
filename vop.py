@@ -2353,6 +2353,8 @@ if __name__ == '__main__':
         print(f"[VOP SERVER] Could not publish IP info: {e}")
 
     print("\n" + "="*60)
+    print(f"\n")
+    print(f"\n")
     print(f"        VVVVVVV     VVVVVVVV OOOO  OO   PPPPPPPPPPPPPP")
     print(f"          VVVV        VVVV  OOOO  OOOO    PPPP     PPPP")
     print(f"           VVVV      VVVV  OOOO    OOOO   PPPP    PPPP")
@@ -2366,7 +2368,7 @@ if __name__ == '__main__':
     print(f"            'Enabling Modern animators to do in hours")
     print(f"                    What they previously could do in minutes!'")
     print(f"                                                   - Johan Malmsten")
-    print(f\n"")
+    print(f"\n")
     print(f"\n")
     print(f" VOP Server is online.")
     print(f" Status: Waiting for jobs")
