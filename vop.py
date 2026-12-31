@@ -2352,7 +2352,7 @@ if __name__ == '__main__':
     except OSError as e:
         print(f"[VOP SERVER] Could not publish IP info: {e}")
 
-    print("\n" + "="*50)
+    print("\n" + "="*60)
     print(f"        VVVVVVV     VVVVVVVV OOOO  OO   PPPPPPPPPPPPPP")
     print(f"          VVVV        VVVV  OOOO  OOOO    PPPP     PPPP")
     print(f"           VVVV      VVVV  OOOO    OOOO   PPPP    PPPP")
@@ -2361,17 +2361,17 @@ if __name__ == '__main__':
     print(f"              VVVV  VV    OOOO     OOOO   P  P")
     print(f"               VVVV        OOOO   OOOO    PPPP")
     print(f"             VVVVVVVVVV     OOOOO  OO   PPPPPPPP")
-    print(f"")
-    print(f"")
+    print(f"\n")
+    print(f"\n")
     print(f"            'Enabling Modern animators to do in hours")
     print(f"                    What they previously could do in minutes!'")
     print(f"                                                   - Johan Malmsten")
-    print(f"")
-    print(f"")
+    print(f\n"")
+    print(f"\n")
     print(f" VOP Server is online.")
     print(f" Status: Waiting for jobs")
     print(f" WebGUI: http://{ip_addr}:{port}")
-    print("="*50 + "\n" )
+    print("="*60 + "\n" )
 
     # Boot the persistent engine daemon before opening the web socket
     ensure_engine_running()
