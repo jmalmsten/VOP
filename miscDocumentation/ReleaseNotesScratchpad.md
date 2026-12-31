@@ -1,7 +1,9 @@
-# v26.2.15
+# v26.2.24
 
 ## Notes: 
-The second release since the big move to GitHub. 
+The second release since the big move to GitHub. Released just on the brink of new years eve. Next version will be v27.1.x . Have fun, kids! And I hope the next year will be a better one!
+
+### Older notes:
 
 I have now gotten into the habit of marking changes with the patch number so it's easier to keep track of what happened when between releases. 
 
