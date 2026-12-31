@@ -82,3 +82,5 @@ Again, do not get your hopes up here. There's no plans to add textures or lighti
 - **Patch 12: More exposure flicker fixes -** Rebuilding how the VOP counts time. This also to minimize flickering. 
 
 - **Patch 16: fixing phantom keyframes from appearing when switching devices -** Hopefully this will  make it so users don't have to remove dummy keyframes when moving between a laptop, desktop or phone to another device with the same exposure sheet session. 
+
+- **Patch 24: Fixed screen staying asleep when restarting or updating the VOP -** Before this fix. If the screen was asleep from disuse during restarting of the VOP (like when using the update scripts), the screen would stay asleep until a full cycle of bootup, wait for sleep, then wake up again had gone through. It was a minor issue, but I just wanted to fix it as it irritated me during my many restarts of the service. So now it shouldn't get stuck in  this state.
