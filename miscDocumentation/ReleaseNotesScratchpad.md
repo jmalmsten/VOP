@@ -51,6 +51,8 @@ Again, do not get your hopes up here. There's no plans to add textures or lighti
 
 - **Patch 21: Hiding the last subkeys inputs for interpolation and weight -** Just makes more sense to not show it at all. 
 
+- **Patch 22: Rebuilt the way the bouncy idle logo is scaled -**
+
 ## Fixed:
 
 - **Patch 1: Narrow browser window hides preview area. -** When doing the layout changes above. It looks fine on 16:9 1080p screens. But when narrower screens are used. The previw area gets cut off and eventually hidden completely off-screen. This has been adjusted to fix it. 
