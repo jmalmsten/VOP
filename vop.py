@@ -2350,9 +2350,9 @@ if __name__ == '__main__':
         with open("/tmp/vop_ip.json", 'w') as f:
             json.dump({'ip': ip_addr, 'port': port}, f)
     except OSError as e:
-    
-    
-    print(f"[VOP SERVER] Could not publish IP info: {e}")
+        print(f"[VOP SERVER] Could not publish IP info: {e}")
+
+        
     # journald silently drops empty (or whitespace-only) lines.
     # A non-breaking space (U+00A0) looks blank, but journald treats it
     # as a real character, so the line survives into the log.
