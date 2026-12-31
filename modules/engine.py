@@ -1046,10 +1046,13 @@ def run_persistent_engine():
                 if pm_sweep[0] or bp1_sweep[0] or bp2_sweep[0]:
                     return False
 
+                if timeline.mode == 'mds':
+                    # A sub-key path can loop back on itself between any
+                    # samples, so ask the timeline to compare the sub-keys.
+                    return timeline.mds_is_static(frame_num)
+
                 def state_at(t_norm):
-                    # Same state lookup render_world uses for SSS and MDS.
-                    if timeline.mode == 'mds':
-                        return timeline.get_mds_state(float(frame_num), t_norm)
+                    # Same state lookup render_world uses for SSS.
                     st_base = timeline.get_state(frame_num)
                     t_start = frame_num - (st_base['sd'] * st_base['ph'])
                     t_end   = frame_num + (st_base['sd'] * (1.0 - st_base['ph']))
