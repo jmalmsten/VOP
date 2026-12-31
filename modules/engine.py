@@ -3734,8 +3734,10 @@ def run_persistent_engine():
             _sw, _sh = screen_wh()  # SSC-aware screen shape
             mvp[0, 0] = IDLE_LOGO_SIZE * asp_logo / (_sw / _sh)
             mvp[1, 1] = IDLE_LOGO_SIZE
-            ip_half_w = IDLE_IP_HALF_W
-            logo_half_h = IDLE_LOGO_SIZE
+            # Move the logo to the current bounce position. Without these
+            # two lines it is drawn in the centre of the screen every frame.
+            mvp[3, 0] = idle_x    # horizontal position
+            mvp[3, 1] = idle_y    # vertical position
 
             prog['mvp'].write(mvp.tobytes())
             prog['filter_color'].write(np.array([1.0, 1.0, 1.0], dtype='f4'))
@@ -3781,8 +3783,8 @@ def run_persistent_engine():
                 # -1..1), so 0.30 => 0.60 NDC wide => ~30% of screen width.
                 # This is the main knob for "how big is the address"; shrink it
                 # to make the text smaller.
-                ip_half_w = 0.30
-                ip_mvp[0, 0] = ip_half_w
+                # Width of the address text; set with the other IDLE_ values.
+                ip_half_w = IDLE_IP_HALF_W      # was: 0.30
                 # Height = width * screen_aspect / text_aspect. This is the old
                 # width formula solved for height instead, so glyphs stay
                 # undistorted on any panel (16:9, 3:2, UHD...).
@@ -3797,7 +3799,8 @@ def run_persistent_engine():
                 # quad's height so the text's TOP edge clears the logo's BOTTOM.
                 # The old 0.30 assumed the logo was half as tall as it is, which
                 # is why the address sat over the logo's lower edge.
-                logo_half_h = 0.4          # MUST match the logo's mvp[1,1] above
+                # Must match the logo's height, so use the same setting.
+                logo_half_h = IDLE_LOGO_SIZE    # was: 0.4
                 gap = IDLE_IP_GAP          # blank space between logo and address
                 ip_mvp[3, 1] = idle_y - logo_half_h - gap - ip_mvp[1, 1]
 
