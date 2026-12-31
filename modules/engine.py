@@ -3785,6 +3785,7 @@ def run_persistent_engine():
                 # to make the text smaller.
                 # Width of the address text; set with the other IDLE_ values.
                 ip_half_w = IDLE_IP_HALF_W      # was: 0.30
+                ip_mvp[0, 0] = ip_half_w        # horizontal size of the address  
                 # Height = width * screen_aspect / text_aspect. This is the old
                 # width formula solved for height instead, so glyphs stay
                 # undistorted on any panel (16:9, 3:2, UHD...).
