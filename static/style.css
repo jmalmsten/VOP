@@ -2514,7 +2514,7 @@ body.brk-mode .brk-probe-controls {
 /* The unused menu and weight on the last sub-key. */
 .mds-sub-row select:disabled,
 .mds-sub-row input:disabled {
-    opacity:            0.3;
+    visibility:         hidden;
 }
 
 .mds-sub-buttons {
