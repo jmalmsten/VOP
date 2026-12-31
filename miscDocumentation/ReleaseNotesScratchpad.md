@@ -35,7 +35,9 @@ If you noticed that things jumped from v26.1.3 to 26.2.4 without a release. It's
     - **Holdout Matte Inverted -** also self explanatory. Same as regular Holdout Matte, but for this one it's black model on white background. 
 Again, do not get your hopes up here. There's no plans to add textures or lighting or anything fancy like that. If you want that, you should try rendering an animation with Blender and upload it to the VOP as a sequence and move those frames around. If you know how to add a fully featured PBR system. Fork the repo, do it yourself and show the results to me. 
 
--**Patch 19: Arbitrary amount of sub-keyframes! -** Finally! another long term thing I've wanted to add. In MDS mode, you can now choose yourself how many sub-keyframes should be used for each exposure. This both lets you do comples smearing/light streaks and lets you do transitions of colors through a gradient of PG's. 
+- **Patch 19: Arbitrary amount of sub-keyframes! -** Finally! another long term thing I've wanted to add. In MDS mode, you can now choose yourself how many sub-keyframes should be used for each exposure. This both lets you do comples smearing/light streaks and lets you do transitions of colors through a gradient of PG's. 
+
+- **Patch 20: Ability to move the sub-keys around added -** Though only within their master-keys. Not between master-keys.
 
 ## Changed:
 

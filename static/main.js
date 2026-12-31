@@ -907,6 +907,7 @@ function mdsNewSubRow(idx) {
     row.innerHTML = `
         <div></div>
         <div class="mds-sub-buttons">
+            <button type="button" class="mds-sub-btn mds-sub-move" tabindex="-1" title="Move this sub-key (Up/Down arrows, Enter to finish)" onclick="mdsToggleMove(this)">M</button>
             <button type="button" class="mds-sub-btn mds-sub-add" tabindex="-1" title="Insert a copy below" onclick="mdsAddSub(this)">+</button>
             <button type="button" class="mds-sub-btn mds-sub-del" tabindex="-1" title="Remove this sub-key" onclick="mdsRemoveSub(this)">-</button>
         </div>
@@ -972,6 +973,7 @@ function mdsSetSubCount(group, count) {
 
 // "+" on a sub-key row: a copy of that row, directly below it.
 function mdsAddSub(btn) {
+    kfExitMove();   // the row order is about to change
     const src   = btn.closest('.mds-sub-row');
     const group = src.parentElement;
     const copy  = mdsNewSubRow(group.dataset.idx);
@@ -984,6 +986,7 @@ function mdsAddSub(btn) {
 
 // "-" on a sub-key row.
 function mdsRemoveSub(btn) {
+    kfExitMove();   // the row order is about to change
     const row   = btn.closest('.mds-sub-row');
     const group = row.parentElement;
     if (mdsSubRows(group).length <= 2) return;
@@ -1445,6 +1448,11 @@ let kfMoveRow = null;   // the keyframe row currently in the move mode (null = o
 
 //Keyframe rows of the sheet that is showing, top to bottom.
 function kfRows() {
+    // Moving a sub-key: the "sheet" is only the sub-keys of its own keyframe,
+    // so it can never travel into a neighbouring keyframe.
+    if (kfMoveRow && kfMoveRow.classList.contains('mds-sub-row')) {
+        return mdsSubRows(kfMoveRow.parentElement);
+    }
     return Array.from(document.querySelectorAll(KF_SHEETS[currentMode].rowSel));
 }
 
@@ -1500,16 +1508,32 @@ function kfActive() {
     return kfMoveRow;
 }
 
+// The "M" button belonging to a row. On a keyframe it's a direct child,
+// on a sub-key it sits inside the .mds-sub-buttons wrapper.
+function kfButton(row) {
+    return row.classList.contains('mds-sub-row')
+        ? row.querySelector('.mds-sub-move')
+        : row.querySelector(':scope > .kf-move-btn');
+}
+
+// The "M" on a sub-key row: same on/off behaviour as the keyframe "M".
+function mdsToggleMove(btn) {
+    const row = btn.closest('.mds-sub-row');
+    if (kfMoveRow === row) kfExitMove();
+    else                   kfSelect(row);
+    btn.blur(); // otherwise Enter would "click" the focused button again
+}
+
 // Start (or switch) move mode on one row.
 function kfSelect(row) {
     if (kfMoveRow && kfMoveRow !== row) {
         kfMoveRow.classList.remove('kf-moving');
-        const old = kfMoveRow.querySelector(':scope > .kf-move-btn');
+        const old = kfButton(kfMoveRow);
         if (old) old.classList.remove('kf-on');
     }
     kfMoveRow = row;
     row.classList.add('kf-moving');
-    row.querySelector(':scope > .kf-move-btn').classList.add('kf-on');
+    kfButton(row).classList.add('kf-on');
     document.body.classList.add('kf-move-active');   // shows the control bar
     kfUpdateBar();
     // Keep the moving row on screen as it travels (scroll-margin in the CSS
@@ -1521,7 +1545,7 @@ function kfSelect(row) {
 function kfExitMove() {
     if (kfMoveRow) {
         kfMoveRow.classList.remove('kf-moving');
-        const btn = kfMoveRow.querySelector(':scope > .kf-move-btn');
+        const btn = kfButton(kfMoveRow);
         if (btn) btn.classList.remove('kf-on');
     }
     kfMoveRow = null;
@@ -1535,7 +1559,9 @@ function kfUpdateBar() {
     const label = document.getElementById('kf_move_label');
     const up    = document.getElementById('kf_move_up');
     const down  = document.getElementById('kf_move_down');
-    if (label) label.textContent = 'Keyframe ' + (i + 1) +  ' / ' + rows.length;
+    // Say what is being moved: a sub-key or a whole keyframe.
+    const what = (kfMoveRow && kfMoveRow.classList.contains('mds-sub-row')) ? 'Sub-key ' : 'Keyframe ';
+    if (label) label.textContent = what + (i + 1) + ' / ' + rows.length;
     if(up)     up.disabled       = (i <= 0);
     if(down)   down.disabled     = (i <  0 || i >= rows.length -1);
 }
