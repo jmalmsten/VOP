@@ -2384,6 +2384,22 @@ if __name__ == '__main__':
     print(f" WebGUI: http://{ip_addr}:{port}")
     print("="*60 + BLANK )
 
+    # Wake the projection monitor before anything draws on it.
+    # A restart (for example from the pull_and_run scripts) can happen while
+    # the previous server had the screen in DDC standby. This new process
+    # can't know that: is_asleep starts out False, so wake_system() would
+    # return without doing anything. So we always send the wake command.
+    # It is harmless if the screen is already on.
+    # This must stay ABOVE ensure_engine_running(), so the engine opens the
+    # display and measures its refresh rate on a panel that is awake.
+    try:
+        if not ddc_set_power(DDC_WRITE_WAKE, verify_awake=True):
+            print("[VOP SERVER] WARNING: monitor did not confirm waking at boot.")
+    except OSError as e:
+        # ddcutil is missing or could not be started. Not fatal: carry on
+        # booting so the web GUI still comes up.
+        print(f"[VOP SERVER] Could not send boot wake command: {e}")
+
     # Boot the persistent engine daemon before opening the web socket
     ensure_engine_running()
 

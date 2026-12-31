@@ -1,7 +1,9 @@
-# v26.2.15
+# v26.2.24
 
 ## Notes: 
-The second release since the big move to GitHub. 
+The second release since the big move to GitHub. Released just on the brink of new years eve. Next version will be v27.1.x . Have fun, kids! And I hope the next year will be a better one!
+
+### Older notes:
 
 I have now gotten into the habit of marking changes with the patch number so it's easier to keep track of what happened when between releases. 
 
@@ -52,6 +54,8 @@ Again, do not get your hopes up here. There's no plans to add textures or lighti
 - **Patch 21: Hiding the last subkeys inputs for interpolation and weight -** Just makes more sense to not show it at all. 
 
 - **Patch 22: Rebuilt the way the bouncy idle logo is scaled -**
+  
+- **Patch 23: Unified how the SSS and MDS exposure sheets look -** The POS and ROT of the mags used to fill up the remaining space. Now they have fixed widths just like on the MDS sheet.
 
 ## Fixed:
 
@@ -80,3 +84,5 @@ Again, do not get your hopes up here. There's no plans to add textures or lighti
 - **Patch 12: More exposure flicker fixes -** Rebuilding how the VOP counts time. This also to minimize flickering. 
 
 - **Patch 16: fixing phantom keyframes from appearing when switching devices -** Hopefully this will  make it so users don't have to remove dummy keyframes when moving between a laptop, desktop or phone to another device with the same exposure sheet session. 
+
+- **Patch 24: Fixed screen staying asleep when restarting or updating the VOP -** Before this fix. If the screen was asleep from disuse during restarting of the VOP (like when using the update scripts), the screen would stay asleep until a full cycle of bootup, wait for sleep, then wake up again had gone through. It was a minor issue, but I just wanted to fix it as it irritated me during my many restarts of the service. So now it shouldn't get stuck in  this state.
