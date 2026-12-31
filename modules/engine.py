@@ -457,6 +457,11 @@ def run_persistent_engine():
     tex_logo = ctx.texture((logo_w, logo_h), 4, logo_data)
     asp_logo = logo_w / logo_h
     
+    # --- Idle screensaver sizing (all in NDC: the screen spans -1..+1) ---
+    IDLE_LOGO_SIZE = 0.2    # logo half-height (was 0.4)
+    IDLE_IP_HALF_W = 0.15   # IP text half-width (was 0.30)
+    IDLE_IP_GAP    = 0.03   # space between logo and IP text (was 0.06)
+
     # Starting vectors for the bouncing logo
     idle_x, idle_y = 0.0, 0.37
     idle_dx, idle_dy = 0.00225, 0.00215
@@ -3596,9 +3601,29 @@ def run_persistent_engine():
             # ---------------------------------------------------------
             idle_x += idle_dx
             idle_y += idle_dy
-            
-            if idle_x <= -0.7 or idle_x >= 0.7: idle_dx *= -1
-            if idle_y <= -0.5 or idle_y >= 0.5: idle_dy *= -1
+
+            # Work out how far the logo's CENTRE may travel before
+            # something touches a screen edge.
+            _sw, _sh = screen_wh()                  # SSC-aware screen shape
+            _logo_half_w = IDLE_LOGO_SIZE * asp_logo / (_sw / _sh)
+
+            # Extra height hanging below the logo: gap + the whole IP text.
+            # Stays 0 if there is no IP texture yet.
+            _ip_stack = 0.0
+            if tex_ip is not None:
+                _ip_stack = IDLE_IP_GAP + 2 * IDLE_IP_HALF_W * (_sw / _sh) / asp_ip
+
+            _x_max = 1.0 - _logo_half_w
+            _y_max = 1.0 - IDLE_LOGO_SIZE                  # top edge
+            _y_min = -1.0 + IDLE_LOGO_SIZE + _ip_stack     # bottom edge (IP text)
+
+            # Set the direction outright rather than flipping it, so the logo
+            # can't get stuck jittering if it ever starts outside the limits
+            # (e.g. after a screen shape change).
+            if idle_x <= -_x_max: idle_dx = abs(idle_dx)
+            if idle_x >=  _x_max: idle_dx = -abs(idle_dx)
+            if idle_y <=  _y_min: idle_dy = abs(idle_dy)
+            if idle_y >=  _y_max: idle_dy = -abs(idle_dy)
 
             # --- CLEAR BEFORE DRAW (idle frame) ---
             # The idle branch never cleared, so with DOUBLEBUF every flip()
@@ -3707,10 +3732,12 @@ def run_persistent_engine():
             # WIDTH/HEIGHT (set during EDID discovery) keeps the logo 
             # correctly-proportioned on any panel - 16:9, 3:2, UHD, etc.
             _sw, _sh = screen_wh()  # SSC-aware screen shape
-            mvp[0, 0] = 0.4 * asp_logo / (_sw / _sh)
-            mvp[1, 1] = 0.4
-            mvp[3, 0] = idle_x
-            mvp[3, 1] = idle_y
+            mvp[0, 0] = IDLE_LOGO_SIZE * asp_logo / (_sw / _sh)
+            mvp[1, 1] = IDLE_LOGO_SIZE
+            # Move the logo to the current bounce position. Without these
+            # two lines it is drawn in the centre of the screen every frame.
+            mvp[3, 0] = idle_x    # horizontal position
+            mvp[3, 1] = idle_y    # vertical position
 
             prog['mvp'].write(mvp.tobytes())
             prog['filter_color'].write(np.array([1.0, 1.0, 1.0], dtype='f4'))
@@ -3756,8 +3783,9 @@ def run_persistent_engine():
                 # -1..1), so 0.30 => 0.60 NDC wide => ~30% of screen width.
                 # This is the main knob for "how big is the address"; shrink it
                 # to make the text smaller.
-                ip_half_w = 0.30
-                ip_mvp[0, 0] = ip_half_w
+                # Width of the address text; set with the other IDLE_ values.
+                ip_half_w = IDLE_IP_HALF_W      # was: 0.30
+                ip_mvp[0, 0] = ip_half_w        # horizontal size of the address  
                 # Height = width * screen_aspect / text_aspect. This is the old
                 # width formula solved for height instead, so glyphs stay
                 # undistorted on any panel (16:9, 3:2, UHD...).
@@ -3772,8 +3800,9 @@ def run_persistent_engine():
                 # quad's height so the text's TOP edge clears the logo's BOTTOM.
                 # The old 0.30 assumed the logo was half as tall as it is, which
                 # is why the address sat over the logo's lower edge.
-                logo_half_h = 0.4          # MUST match the logo's mvp[1,1] above
-                gap = 0.06                 # blank space between logo and address
+                # Must match the logo's height, so use the same setting.
+                logo_half_h = IDLE_LOGO_SIZE    # was: 0.4
+                gap = IDLE_IP_GAP          # blank space between logo and address
                 ip_mvp[3, 1] = idle_y - logo_half_h - gap - ip_mvp[1, 1]
 
                 prog['mvp'].write(ip_mvp.tobytes())

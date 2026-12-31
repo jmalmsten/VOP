@@ -2514,7 +2514,7 @@ body.brk-mode .brk-probe-controls {
 /* The unused menu and weight on the last sub-key. */
 .mds-sub-row select:disabled,
 .mds-sub-row input:disabled {
-    opacity:            0.3;
+    visibility:         hidden;
 }
 
 .mds-sub-buttons {
@@ -2566,4 +2566,28 @@ body.brk-mode .brk-probe-controls {
 .vop-sheet .mds-sub-btn:disabled {
     opacity:            0.3;
     cursor:             default;
+}
+
+/* Sub-key "M": same cyan look as the keyframe move button */
+.vop-sheet .mds-sub-move {
+    color:        rgba(0, 170, 221, 0.6);
+    border:       1px solid rgba(0, 170, 221, 0.35);
+}
+.vop-sheet .mds-sub-move:hover {
+    color:        var(--color-accent);
+    border-color: var(--color-accent);
+}
+/* Lit while this sub-key is the one being moved */
+.vop-sheet .mds-sub-move.kf-on {
+    color:        #000;
+    background:   var(--color-accent);
+    border-color: var(--color-accent);
+}
+/* Row highlight, matching .kf-row.kf-moving */
+.mds-sub-row.kf-moving {
+    background:           rgba(0, 170, 221, 0.14);
+    box-shadow:           0 0 0 2px var(--color-accent);
+    border-radius:        3px;
+    scroll-margin-top:    70px;
+    scroll-margin-bottom: 90px;
 }
