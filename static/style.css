@@ -1753,9 +1753,11 @@ body.ssc-on.ssc-custom .ssc-custom-row {
     --col-pm-jk:    ;
     --col-bp1-jk:   ;
     --col-bp2-jk:   ;
-    --col-pm-sp:    1fr 1fr;
-    --col-bp1-sp:   1fr 1fr;
-    --col-bp2-sp:   1fr 1fr;
+    /* POS and ROT are fixed widths, matching the MDS sheet. Don't use 1fr
+       here: it makes these inputs soak up all the leftover width. */
+    --col-pm-sp:    105px 105px;
+    --col-bp1-sp:   105px 105px;
+    --col-bp2-sp:   105px 105px;
 }
 
 /* JK columns appear when the layer has a video AND isn't eye-disabled. */

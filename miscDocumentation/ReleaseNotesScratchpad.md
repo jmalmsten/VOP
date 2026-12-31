@@ -52,6 +52,8 @@ Again, do not get your hopes up here. There's no plans to add textures or lighti
 - **Patch 21: Hiding the last subkeys inputs for interpolation and weight -** Just makes more sense to not show it at all. 
 
 - **Patch 22: Rebuilt the way the bouncy idle logo is scaled -**
+  
+- **Patch 23: Unified how the SSS and MDS exposure sheets look -** The POS and ROT of the mags used to fill up the remaining space. Now they have fixed widths just like on the MDS sheet.
 
 ## Fixed:
 
