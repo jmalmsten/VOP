@@ -2097,18 +2097,39 @@ def build_loop_lut():
 
 @app.route('/loop_lut.cube', methods=['GET'])
 def loop_lut_cube():
-    # Download the post-capture LUT as a 1D .cube for Resolve/Fusion.
+    # Download a post-capture LUT as a 1D .cube for Resolve/Fusion.
     # 
-    # Built from the stored arrays on every request rather than written to
-    # disk once, so it can never be out of step with loop_luts.json. The LUT
-    # served is the one for the loop AS IT IS TODAY (no pre-display
-    # correction in the engine), which is what the TIFFs on disk need.
+    # There are two, and they are NOT interchangeable. Which one fits depends
+    # on how the frames were shot: 
+    # 
+    #   ?correction=on      frames shot with Screen Correction ticked. The source
+    #                       was already corrected before it reached the screen,
+    #                       so only the small leftover error remains.
+    #   ?correction=off     frames shot without it. The LUT has to undo the 
+    #                       whole screen curve.
+    # 
+    # Using the "off" LUT on "on" frames corrects twice and darkens midtones.
+    # 
+    # Built from the stored arrays on every request, so it can never be out of
+    # step with loop_luts.json
+    correction_on = request.args.get('correction') == 'on'
+
+    # The key names come from the calibrator: "closed" = measured with the
+    # pre-display LUT in place, "open" = measured without it.
+    key = 'post_closed'   if correction_on else 'post_open'
+    tag = 'correction_on' if correction_on else 'correction_off'
+
     luts = cstore.load_loop_luts(os.path.join(BASE_DIR, "static"))
-    if 'post_open' not in luts:
-        return jsonify({"error": "No loop LUT has been built yet"}), 404
-    text = lutb.cube_1d_text(np.array(luts['post_open']), title="VOP loop to linear")
+    if key not in luts:
+        return jsonify({"error": "No screen correction LUT has been built yet"}), 404
+
+        text = lutb.cube_1d_text(np.array(luts[key]),
+                                 title=f"VOP to linear, screen {tag}")
+                                 
+    # The tag goes in the filename too, so the two can't be mixed up later
+    # in a Resolve LUT folder
     return Response(text, mimetype='text/plain', headers={
-        'Content-Disposition': 'attachment; filename="VOP_loop_to_linear.cube"'})
+        'Content-Disposition': f'attachment; filename="VOP_to_linear_{tag}.cube'})
 
 @app.route('/calibration_state', methods=['GET'])
 def calibration_state():

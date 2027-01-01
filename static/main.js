@@ -2736,9 +2736,19 @@ const calibration = {
         // is a plain navigation; the route answers with Content-Disposition:
         // attachment so the browser saves the file instead of leaving the page.
         const lutBtn = document.getElementById('cal_lut_btn');
-        const lutDlBtn = document.getElementById('cal_lut_download_btn');
         if (lutBtn) lutBtn.addEventListener('click', () => this.runLoopLut());
-        if (lutDlBtn) lutDlBtn.addEventListener('click', () => { window.location.href = '/loop_lut.cube';});
+
+        // Two downloads, one per way of shooting. The query string tells the
+        // Server which of the two stored LUTs to send.
+        const lutDlOnBtn  = document.getElementById('cal_lut_download_on_btn');
+        const lutDlOffBtn = document.getElementById('cal_lut_download_off_btn');
+        if (lutDlOnBtn)  lutDlOnBtn.addEventListener('click', () => {
+            window.location.href = '/loop_lut.cube?correction=on';
+        });
+        if (lutDlOffBtn) lutDlOffBtn.addEventListener('click', () => {
+            window.location.href = '/loop_lut.cube?correction=off';
+        });
+        
 
         // Initial population of the Current Calibration readout panel.
         // If the engine has been running and writing to calibration.json,

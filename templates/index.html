@@ -456,9 +456,9 @@
                                 <input type="checkbox" id="adm_enabled" onchange="toggleADM()">
                                 ADM
                             </label>
-                            <label class="exec-live-preview-toggle" title="Correct the projected source frames for the panel-to-camera loop, using the loop LUT built on the Calibration page, so the loop behaves like a clean 2.4 gamma. Greyed out until a LUT has been built. Works in SSS and MDS mode; DRE and BRK are not affected yet.">
+                            <label class="exec-live-preview-toggle" title="Adjust source frames before they are shown, to make up for how the screen and camera bend the tones. Build the LUT on the Calibration page first. Works in SSS and MDS; not yet in DRE or BRK.">
                                 <input type="checkbox" id="loop_lut_on" onchange="saveJob()" disabled>
-                                Loop LUT
+                                Screen Correction
                             </label>
                         </div>
                     </div>
@@ -761,7 +761,7 @@
         </div>
         <!-- {% include 'sections/cheat-sheet.html' %} -->
     </div>
-    <script src="{{ url_for('static', filename='main.js') }}?v=100"></script>
+    <script src="{{ url_for('static', filename='main.js') }}?v=101"></script>
     <!-- Page navigation handler. The Calibration page logic
              lives in main.js, but this small toggle is
              page-structural and stays here to avoid coupling

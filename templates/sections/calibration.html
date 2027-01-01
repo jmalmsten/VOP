@@ -266,7 +266,7 @@ No JS event handlers here.
          white those find, and refuses to run on a clipped white.
     -->
     <div class="group-box">
-        <div class="group-title">Loop Linearisation LUT</div>
+        <div class="group-title">Screen Correction LUT</div>
 
         <div class="cal-status-row">
             <span class="cal-status-label">Status:</span>
@@ -294,8 +294,12 @@ No JS event handlers here.
         <div class="input-row spaced cal-acb-trigger-row">
             <button type="button" class="action-btn" id="cal_lut_btn"
                     title="Measure the loop and build the LUTs. Takes several minutes. Needs T_peak from ACB.">BUILD LUT</button>
-            <button type="button" class="mini-btn" id="cal_lut_download_btn"
-                    title="Download the post-capture LUT (.cube, 1D, 1024). Applied to the linear TIFFs it recovers the light the footage code asked for.">DOWNLOAD .CUBE</button>
+            <!-- One download per way of shooting. They are not
+                 interchangeable, so both say which frames they are for. -->
+            <button type="button" class="mini-btn" id="cal_lut_download_on_btn"
+                    title="For frames shot WITH Screen Correction ticked. Removes the small error left after correction.">.CUBE (CORRECTION ON)</button>
+            <button type="button" class="mini-btn" id="cal_lut_download_off_btn"
+                    title="For frames shot WITHOUT Screen Correction. Undoes the whole screen curve.">.CUBE (CORRECTION OFF)</button>
         </div>
         <hr class="section-divider">
 
