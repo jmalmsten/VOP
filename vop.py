@@ -2123,13 +2123,13 @@ def loop_lut_cube():
     if key not in luts:
         return jsonify({"error": "No screen correction LUT has been built yet"}), 404
 
-        text = lutb.cube_1d_text(np.array(luts[key]),
-                                 title=f"VOP to linear, screen {tag}")
+    text = lutb.cube_1d_text(np.array(luts[key]),
+                             title=f"VOP to linear, screen {tag}")
                                  
     # The tag goes in the filename too, so the two can't be mixed up later
     # in a Resolve LUT folder
     return Response(text, mimetype='text/plain', headers={
-        'Content-Disposition': f'attachment; filename="VOP_to_linear_{tag}.cube'})
+        'Content-Disposition': f'attachment; filename="VOP_to_linear_{tag}.cube"'})
 
 @app.route('/calibration_state', methods=['GET'])
 def calibration_state():

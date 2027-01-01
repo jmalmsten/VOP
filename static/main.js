@@ -2739,7 +2739,7 @@ const calibration = {
         if (lutBtn) lutBtn.addEventListener('click', () => this.runLoopLut());
 
         // Two downloads, one per way of shooting. The query string tells the
-        // Server which of the two stored LUTs to send.
+        // server which of the two stored LUTs to send.
         const lutDlOnBtn  = document.getElementById('cal_lut_download_on_btn');
         const lutDlOffBtn = document.getElementById('cal_lut_download_off_btn');
         if (lutDlOnBtn)  lutDlOnBtn.addEventListener('click', () => {
